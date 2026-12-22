@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">IronGrid</string>
+    <string name="channel_rest_running">Laufender Pausentimer</string>
+    <string name="channel_rest_finished">Pause beendet</string>
+    <string name="rest_running">Satzpause</string>
+    <string name="rest_finished">Pause vorbei</string>
+    <string name="rest_finished_text">Zeit für den nächsten Satz.</string>
+    <string name="rest_minus_15">−15 s</string>
+    <string name="rest_plus_30">+30 s</string>
+    <string name="rest_skip">Überspringen</string>
+</resources>

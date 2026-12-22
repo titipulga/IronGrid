@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Grid -->
+    <path android:strokeColor="#1E293B" android:strokeWidth="1.2"
+        android:pathData="M40,28V80 M54,28V80 M68,28V80 M28,40H80 M28,54H80 M28,68H80" />
+    <!-- Bar -->
+    <path android:fillColor="#F8FAFC" android:pathData="M25,52h58a2,2 0 0 1 0,4h-58a2,2 0 0 1 0,-4z" />
+    <!-- Plates -->
+    <path android:fillColor="#22C55E"
+        android:pathData="M37,36h4a2,2 0 0 1 2,2v32a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-32a2,2 0 0 1 2,-2z M67,36h4a2,2 0 0 1 2,2v32a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-32a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#15803D"
+        android:pathData="M29.5,42h2a1.5,1.5 0 0 1 1.5,1.5v21a1.5,1.5 0 0 1 -1.5,1.5h-2a1.5,1.5 0 0 1 -1.5,-1.5v-21a1.5,1.5 0 0 1 1.5,-1.5z M76.5,42h2a1.5,1.5 0 0 1 1.5,1.5v21a1.5,1.5 0 0 1 -1.5,1.5h-2a1.5,1.5 0 0 1 -1.5,-1.5v-21a1.5,1.5 0 0 1 1.5,-1.5z" />
+</vector>

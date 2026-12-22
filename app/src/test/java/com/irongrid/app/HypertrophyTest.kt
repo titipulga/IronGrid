@@ -1,0 +1,145 @@
+package com.irongrid.app
+
+import com.irongrid.app.data.db.ExerciseEntity
+import com.irongrid.app.data.db.LoggedSet
+import com.irongrid.app.data.db.SessionExerciseEntity
+import com.irongrid.app.data.db.SetEntity
+import com.irongrid.app.data.model.AppSettings
+import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.model.SetType
+import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.data.seed.ExerciseCatalog
+import com.irongrid.app.domain.hypertrophy.ProgressionEngine
+import com.irongrid.app.domain.hypertrophy.ProgressionStatus
+import com.irongrid.app.domain.hypertrophy.VolumeCalculator
+import com.irongrid.app.domain.hypertrophy.VolumeZone
+import com.irongrid.app.ui.components.axisTicks
+import com.irongrid.app.ui.components.body.BodyGeometry
+import com.irongrid.app.ui.components.body.BodySide
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HypertrophyTest {
+    private val bench = ExerciseEntity(
+        id = 1,
+        name = "Bank",
+        equipmentType = EquipmentType.BARBELL,
+        primaryMuscles = listOf(MuscleGroup.CHEST),
+        secondaryMuscles = listOf(MuscleGroup.TRICEPS),
+    )
+
+    private fun logged(count: Int, type: SetType = SetType.WORKING) =
+        List(count) { LoggedSet(it.toLong(), 1, "A", 0, 1, type, 100.0, 0.0, 8, 0) }
+
+    private fun volume(sets: List<LoggedSet>, settings: AppSettings = AppSettings()) =
+        VolumeCalculator.weekly(sets, mapOf(1L to bench), settings)
+
+    @Test
+    fun `primary muscles get full and secondary half sets, warm-ups none`() {
+        val result = volume(logged(5) + logged(3, SetType.WARMUP))
+        assertEquals(5.0, result.muscles.getValue(MuscleGroup.CHEST).sets, 0.0)
+        assertEquals(2.5, result.muscles.getValue(MuscleGroup.TRICEPS).sets, 0.0)
+        assertEquals(5, result.workingSets)
+        assertEquals(2, result.trainedMuscles)
+    }
+
+    @Test
+    fun `secondary weighting can be switched off`() {
+        val result = volume(logged(5), AppSettings(secondarySetWeight = 0.0))
+        assertEquals(0.0, result.muscles.getValue(MuscleGroup.TRICEPS).sets, 0.0)
+        assertTrue(result.muscles.getValue(MuscleGroup.TRICEPS).contributions.isEmpty())
+    }
+
+    @Test
+    fun `zones match the landmark borders`() {
+        val zones = listOf(0.0, 0.5, 5.5, 6.0, 9.5, 10.0, 20.0, 20.5).map { VolumeZone.of(it, VolumeLandmarks()) }
+        assertEquals(
+            listOf(
+                VolumeZone.UNTRAINED, VolumeZone.LOW, VolumeZone.LOW, VolumeZone.MODERATE,
+                VolumeZone.MODERATE, VolumeZone.OPTIMAL, VolumeZone.OPTIMAL, VolumeZone.HIGH,
+            ),
+            zones,
+        )
+    }
+
+    @Test
+    fun `recommendation names the missing sets`() {
+        assertEquals("Noch ~4 Sätze bis zum optimalen Bereich", volume(logged(6)).muscles.getValue(MuscleGroup.CHEST).recommendation)
+        assertEquals("Im optimalen Hypertrophie-Bereich", volume(logged(12)).muscles.getValue(MuscleGroup.CHEST).recommendation)
+    }
+
+    private val target = SessionExerciseEntity(1, 1, 1, 0, targetSets = 3, repMin = 6, repMax = 10, targetRir = 0, incrementKg = 2.5)
+
+    private fun sets(vararg reps: Int, kg: Double = 100.0, rir: Int = 0, type: SetType = SetType.WORKING) =
+        reps.mapIndexed { i, r -> SetEntity(i.toLong(), 1, i, type, kg, 0.0, r, rir, completed = true) }
+
+    private fun status(sets: List<SetEntity>, previous: List<SetEntity> = emptyList()) =
+        ProgressionEngine.evaluate(target, sets, previous)?.status
+
+    @Test
+    fun `double progression`() {
+        assertEquals(ProgressionStatus.INCREASE, status(sets(10, 10, 11)))
+        assertEquals(ProgressionStatus.HOLD, status(sets(10, 9, 8)))
+        assertEquals(ProgressionStatus.HOLD, status(sets(8, 7, 5)))
+        assertEquals(ProgressionStatus.DECREASE, status(sets(6, 5, 4)))
+        assertNull(status(emptyList()))
+    }
+
+    @Test
+    fun `beating the previous top set at the top of the range is enough`() {
+        assertEquals(ProgressionStatus.INCREASE, status(sets(10, 9, 8), previous = sets(9, 8, 8)))
+        assertEquals(ProgressionStatus.HOLD, status(sets(10, 9, 8), previous = sets(10, 8, 8)))
+        assertEquals(ProgressionStatus.HOLD, status(sets(9, 9, 8), previous = sets(8, 8, 8)))
+        assertEquals(ProgressionStatus.HOLD, status(sets(10, 9, 5), previous = sets(9, 8, 8)))
+    }
+
+    @Test
+    fun `warm-ups and drop sets do not influence the progression`() {
+        val mixed = sets(3, kg = 60.0, type = SetType.WARMUP) + sets(10, 10, 10) + sets(5, kg = 70.0, type = SetType.DROP)
+        val result = ProgressionEngine.evaluate(target, mixed, emptyList())!!
+        assertEquals(ProgressionStatus.INCREASE, result.status)
+        assertEquals(102.5, result.suggestedWeightKg!!, 0.0)
+        assertEquals(3, result.completedSets)
+        assertTrue(ProgressionEngine.evaluate(target, sets(10), emptyList())!!.isProvisional)
+    }
+
+    @Test
+    fun `every muscle is on the map and can be hit inside its own shape`() {
+        assertEquals(
+            MuscleGroup.entries.toSet(),
+            BodySide.entries.flatMap { BodyGeometry.muscles(it).keys }.toSet(),
+        )
+        BodySide.entries.forEach { side ->
+            BodyGeometry.muscles(side).forEach { (muscle, shapes) ->
+                shapes.forEach { shape ->
+                    val center = shape.polygon.reduce { a, b -> a + b } / shape.polygon.size.toFloat()
+                    assertEquals("$side right", muscle, BodyGeometry.hitTest(side, center.x, center.y, 14f))
+                    assertEquals("$side left", muscle, BodyGeometry.hitTest(side, -center.x, center.y, 14f))
+                }
+            }
+            assertNull(BodyGeometry.hitTest(side, 0f, 30f, 14f))
+        }
+    }
+
+    @Test
+    fun `catalog is complete and consistent`() {
+        val entries = ExerciseCatalog.entries
+        assertTrue(entries.size in 35..45)
+        assertEquals(entries.size, entries.map { it.seedKey }.distinct().size)
+        assertEquals(entries.size, entries.map { it.name }.distinct().size)
+        assertTrue(entries.all { it.primaryMuscles.isNotEmpty() && it.primaryMuscles.none { m -> m in it.secondaryMuscles } })
+        assertEquals(MuscleGroup.entries.toSet(), entries.flatMap { it.primaryMuscles }.toSet())
+        assertTrue(entries.none { it.seatHeight.isNotEmpty() || it.techniqueNote.isNotEmpty() })
+    }
+
+    @Test
+    fun `axis ticks are round and enclose the data`() {
+        listOf(80.0 to 102.5, 100.0 to 100.0, 0.0 to 0.0, 1.2 to 1.31, 4200.0 to 9800.0).forEach { (min, max) ->
+            val ticks = axisTicks(min, max)
+            assertTrue("$min..$max -> $ticks", ticks.first() <= min && ticks.last() >= max && ticks.size in 2..6)
+        }
+    }
+}
