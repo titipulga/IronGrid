@@ -1,5 +1,7 @@
 # IronGrid
 
+![IronGrid: active workout, weekly muscle heatmap, plate calculator and warm-up ramp](docs/preview.png)
+
 Native Android gym logger for hypertrophy training. Kotlin, Jetpack Compose, Material 3, Room, DataStore. German UI, works fully offline, no account.
 
 ## Build
@@ -42,3 +44,7 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The debug bui
 - Progression rules: `domain/hypertrophy/ProgressionEngine.kt`
 
 Raise the version and add a migration in `data/db/IronGridDatabase.kt` whenever an entity changes. The schemas are exported to `app/schemas`.
+
+## License
+
+[MIT](LICENSE)
