@@ -20,10 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,17 +34,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.irongrid.app.appViewModel
+import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.MuscleGroup
-import com.irongrid.app.data.model.VolumeLandmarks
 import com.irongrid.app.domain.Format
 import com.irongrid.app.domain.calculator.ExerciseStrength
 import com.irongrid.app.domain.calculator.PatternStrength
+import com.irongrid.app.domain.calculator.StrengthKind
 import com.irongrid.app.domain.calculator.StrengthLevel
 import com.irongrid.app.domain.hypertrophy.MuscleVolume
 import com.irongrid.app.domain.hypertrophy.VolumeZone
@@ -59,6 +64,7 @@ import com.irongrid.app.ui.components.SectionTitle
 import com.irongrid.app.ui.components.SegmentedSwitcher
 import com.irongrid.app.ui.components.StatTile
 import com.irongrid.app.ui.components.Tag
+import com.irongrid.app.ui.components.VolumePresetList
 import com.irongrid.app.ui.components.body.BodyMap
 import com.irongrid.app.ui.components.body.BodySide
 import com.irongrid.app.ui.theme.IronColors
@@ -78,6 +84,7 @@ fun HypertrophyScreen(onOpenExercise: (Long) -> Unit, viewModel: HypertrophyView
     val strength by viewModel.strength.collectAsStateWithLifecycle()
     var inspected by rememberSaveable { mutableStateOf<MuscleGroup?>(null) }
     var logWeight by rememberSaveable { mutableStateOf(false) }
+    var choosePreset by rememberSaveable { mutableStateOf(false) }
 
     Column {
         IronTopBar("Hypertrophie")
@@ -86,6 +93,7 @@ fun HypertrophyScreen(onOpenExercise: (Long) -> Unit, viewModel: HypertrophyView
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             volume?.let { ui ->
+                item { PresetPill(ui.settings) { choosePreset = true } }
                 item { WeekSwitcher(ui, viewModel::previousWeek, viewModel::nextWeek) }
                 item { VolumeSummary(ui) }
                 item { BodyCard(ui, inspected) { inspected = it } }
@@ -102,8 +110,45 @@ fun HypertrophyScreen(onOpenExercise: (Long) -> Unit, viewModel: HypertrophyView
     inspected?.let { muscle ->
         volume?.volume?.muscles?.get(muscle)?.let { MuscleSheet(it) { inspected = null } }
     }
+    if (choosePreset) {
+        volume?.let { ui ->
+            IronSheet("Volumen-Preset", { choosePreset = false }, subtitle = "Legt fest, wie viele Sätze pro Woche als optimal gelten.") {
+                VolumePresetList(ui.settings, {
+                    viewModel.applyPreset(it)
+                    choosePreset = false
+                })
+                Hint("Einzelne Muskeln passt du unter Einstellungen an.")
+            }
+        }
+    }
     if (logWeight) {
         BodyweightSheet(strength?.bodyweightKg, viewModel::logBodyweight) { logWeight = false }
+    }
+}
+
+/** Shows the active volume preset and opens the selection. */
+@Composable
+private fun PresetPill(settings: AppSettings, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .clip(PillShape)
+                .background(IronColors.Elevated)
+                .clickable(onClickLabel = "Volumen-Preset wechseln", role = Role.Button, onClick = onClick)
+                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(settings.volumePreset.label, style = MaterialTheme.typography.labelMedium, color = IronColors.Green, maxLines = 1)
+            Text(
+                if (settings.landmarks.isEmpty()) VolumeZone.OPTIMAL.range(settings.volumePreset.landmarks) else "angepasst",
+                style = MaterialTheme.typography.labelMedium,
+                color = IronColors.TextSecondary,
+                maxLines = 1,
+            )
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = IronColors.TextSecondary)
+        }
     }
 }
 
@@ -179,13 +224,13 @@ private fun BodyCard(ui: VolumeUi, selected: MuscleGroup?, onSelect: (MuscleGrou
                 }
             }
         }
-        Legend()
+        Legend(ui.settings)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Legend() {
+private fun Legend(settings: AppSettings) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -194,9 +239,16 @@ private fun Legend() {
         VolumeZone.entries.forEach { zone ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 ZoneDot(zone)
-                Hint(zone.label, color = IronColors.TextSecondary)
+                Hint("${zone.label} ${zone.range(settings.volumePreset.landmarks)}", color = IronColors.TextSecondary)
             }
         }
+    }
+    if (settings.landmarks.isNotEmpty()) {
+        Hint(
+            "Eigene Grenzen gelten für: ${settings.landmarks.keys.sorted().joinToString { it.label }}",
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -259,8 +311,6 @@ private fun VolumeBar(volume: MuscleVolume) {
     }
 }
 
-private fun range(landmarks: VolumeLandmarks) = "${Format.sets(landmarks.optimalMin)}–${Format.sets(landmarks.optimalMax)}"
-
 @Composable
 private fun MuscleSheet(volume: MuscleVolume, onDismiss: () -> Unit) {
     val color = if (volume.zone == VolumeZone.UNTRAINED) IronColors.TextSecondary else IronColors.zone(volume.zone)
@@ -268,7 +318,7 @@ private fun MuscleSheet(volume: MuscleVolume, onDismiss: () -> Unit) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Format.sets(volume.sets), style = NumberStyles.Hero, color = IronColors.TextPrimary)
             Text(
-                "/ ${range(volume.landmarks)} Sätze",
+                "/ ${VolumeZone.OPTIMAL.range(volume.landmarks)} Sätze",
                 Modifier.padding(bottom = 6.dp).weight(1f),
                 style = NumberStyles.Medium,
                 color = IronColors.TextSecondary,
@@ -331,7 +381,7 @@ private fun StrengthCard(ui: StrengthUi) {
         val index = ui.index
         if (index == null) {
             Hint(
-                if (ui.bodyweightKg == null) "Logge dein Körpergewicht und einen Arbeitssatz einer Grundübung, dann erscheint hier dein Kraft-Index."
+                if (ui.bodyweightKg == null) "Logge dein Körpergewicht und einen Arbeitssatz mit Bewegungsmuster, dann erscheint hier dein Kraft-Index."
                 else "Sobald du Drück-, Zieh- oder Beinübungen loggst, erscheint hier dein Kraft-Index.",
                 Modifier.padding(top = 6.dp),
                 color = IronColors.TextSecondary,
@@ -355,6 +405,13 @@ private fun StrengthCard(ui: StrengthUi) {
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ui.patterns.forEach { PatternRow(it) }
         }
+        if (ui.patterns.any { it.best != null && it.best.kind != StrengthKind.FREE_WEIGHT }) {
+            Hint(
+                "Maschinen übersetzen das Gewicht unterschiedlich. Ihr Level ist deshalb vorsichtiger geschätzt, " +
+                    "× BW taugt dort vor allem als dein persönlicher Vergleichswert.",
+                Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 
@@ -376,9 +433,29 @@ private fun PatternRow(strength: PatternStrength) {
         }
         LevelBar(best?.score ?: 0.0)
         if (best?.ratio != null) {
-            Hint("${best.exercise.name} · ${Format.oneDecimal(best.e1rmKg)} kg e1RM · ${Format.ratio(best.ratio)} BW")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint(best.exercise.name, Modifier.weight(1f, fill = false), color = IronColors.TextSecondary)
+                best.kind.label?.let { Tag(it, IronColors.TextSecondary) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("${Format.oneDecimal(best.e1rmKg)} kg e1RM · ${Format.ratio(best.ratio)} BW", Modifier.weight(1f))
+                best.progressPercent?.let { ProgressDelta(it) }
+            }
         }
     }
+}
+
+/** e1RM of the last workout against the first one of the last 12 weeks. */
+@Composable
+private fun ProgressDelta(percent: Double) {
+    val text = Format.signedPercent(percent)
+    Text(
+        text,
+        Modifier.semantics { contentDescription = "$text seit dem ersten Training der letzten 12 Wochen" },
+        style = NumberStyles.Small,
+        color = if (percent.roundToInt() > 0) IronColors.Green else IronColors.TextSecondary,
+        maxLines = 1,
+    )
 }
 
 /** Five segments, one per strength level. */
@@ -397,7 +474,11 @@ private fun LevelBar(score: Double) {
 @Composable
 private fun ExerciseStrengthCard(exercises: List<ExerciseStrength>, onOpen: (Long) -> Unit) {
     IronCard(padding = PaddingValues(vertical = 12.dp)) {
-        SectionTitle("e1RM pro Übung", Modifier.padding(horizontal = 14.dp).padding(bottom = 4.dp))
+        SectionTitle("e1RM pro Übung", Modifier.padding(horizontal = 14.dp))
+        Hint(
+            "Bestwerte der letzten 12 Wochen. Prozent: letztes gegen erstes Training in dieser Zeit.",
+            Modifier.padding(horizontal = 14.dp).padding(top = 2.dp, bottom = 4.dp),
+        )
         exercises.forEach { strength ->
             Row(
                 Modifier
@@ -414,7 +495,10 @@ private fun ExerciseStrengthCard(exercises: List<ExerciseStrength>, onOpen: (Lon
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    strength.level?.let { Hint(it.label) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        strength.level?.let { level -> Hint(listOfNotNull(level.label, strength.kind.label).joinToString(" · ")) }
+                        strength.progressPercent?.let { ProgressDelta(it) }
+                    }
                 }
                 Text(
                     "${Format.oneDecimal(strength.e1rmKg)} kg",
@@ -426,7 +510,7 @@ private fun ExerciseStrengthCard(exercises: List<ExerciseStrength>, onOpen: (Lon
                     Modifier.width(84.dp),
                     style = NumberStyles.Small,
                     color = IronColors.Blue,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    textAlign = TextAlign.End,
                 )
             }
         }

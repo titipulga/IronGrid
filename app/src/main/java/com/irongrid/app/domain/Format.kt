@@ -8,6 +8,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** German number and date formats, independent of the device locale. */
 object Format {
@@ -20,7 +22,13 @@ object Format {
     /** 102.5 -> "102,5", 100.0 -> "100" */
     fun kg(value: Double): String = number(value, "0.##")
 
-    fun signedKg(value: Double): String = (if (value >= 0) "+" else "−") + kg(kotlin.math.abs(value))
+    fun signedKg(value: Double): String = (if (value >= 0) "+" else "−") + kg(abs(value))
+
+    /** Whole percent with sign: "+5 %", "−3 %", "±0 %". */
+    fun signedPercent(value: Double): String {
+        val rounded = value.roundToInt()
+        return "${if (rounded > 0) "+" else if (rounded < 0) "−" else "±"}${abs(rounded)} %"
+    }
 
     /** One decimal at most, for calculated values such as the e1RM. */
     fun oneDecimal(value: Double): String = number(value, "0.#")

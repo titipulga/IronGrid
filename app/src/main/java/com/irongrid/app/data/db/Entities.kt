@@ -1,5 +1,6 @@
 package com.irongrid.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -34,7 +35,7 @@ data class ExerciseEntity(
     val loadingSides: Int = 2,
     /** Load relative to the reference barbell lift of the same movement pattern. */
     val strengthFactor: Double = 1.0,
-    /** Share of the bodyweight that is moved in addition to the logged weight. */
+    /** Share of the bodyweight that is moved, only relevant with [usesBodyweightLoad]. */
     val bodyweightFactor: Double = 0.0,
     val seatHeight: String = "",
     val padPosition: String = "",
@@ -43,7 +44,12 @@ data class ExerciseEntity(
     val techniqueNote: String = "",
     val photoFileName: String? = null,
     val isArchived: Boolean = false,
+    /** The bodyweight counts as load on top of the logged weight, as for pull-ups, dips and push-ups. */
+    @ColumnInfo(defaultValue = "0") val usesBodyweightLoad: Boolean = false,
 ) {
+    /** 0 if the bodyweight does not count, otherwise the share of it that is moved. */
+    val bodyweightShare: Double
+        get() = if (usesBodyweightLoad) bodyweightFactor.takeIf { it > 0.0 } ?: 1.0 else 0.0
     val isCustom: Boolean get() = seedKey == null
     val hasSetup: Boolean
         get() = listOf(seatHeight, padPosition, pinPosition, grip).any { it.isNotBlank() }

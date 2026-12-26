@@ -24,9 +24,6 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercises")
     suspend fun getAll(): List<ExerciseEntity>
 
-    @Query("SELECT seedKey FROM exercises WHERE seedKey IS NOT NULL")
-    suspend fun getSeedKeys(): List<String>
-
     @Insert
     suspend fun insert(exercise: ExerciseEntity): Long
 

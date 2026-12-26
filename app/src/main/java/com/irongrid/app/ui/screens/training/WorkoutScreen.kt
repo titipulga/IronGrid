@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -45,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,9 +57,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +100,11 @@ import com.irongrid.app.ui.theme.NumberStyles
 import com.irongrid.app.ui.theme.PillShape
 import kotlinx.coroutines.delay
 
+const val REST_TIMER_TAG = "rest_timer"
+
+/** With larger text the last set and the RIR selection no longer fit into one row. */
+private const val MAX_FONT_SCALE_SIDE_BY_SIDE = 1.2f
+
 private enum class WorkoutSheet { SETUP, WARMUP, PLATES, TARGETS }
 
 @Composable
@@ -118,6 +128,17 @@ fun WorkoutScreen(
     val state = ui ?: return
     if (state.isRunning && state.settings.autoStartTimer) RequestNotificationPermission()
 
+    val list = rememberLazyListState()
+    var timerBarHeight by remember { mutableIntStateOf(0) }
+    val timerSpace = if (timer != null) timerBarHeight else 0
+    LaunchedEffect(timerSpace) {
+        // The bar appears over the end of the list: keep what was visible there visible.
+        val info = list.layoutInfo
+        if (timerSpace > 0 && info.visibleItemsInfo.lastOrNull()?.index == info.totalItemsCount - 1) {
+            list.animateScrollToItem(info.totalItemsCount - 1)
+        }
+    }
+
     Box(Modifier.fillMaxSize().imePadding()) {
         Column {
             WorkoutTopBar(
@@ -128,7 +149,8 @@ fun WorkoutScreen(
                 onDiscard = { confirmDiscard = true },
             )
             LazyColumn(
-                contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, if (timer != null) 120.dp else 24.dp),
+                state = list,
+                contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp + with(LocalDensity.current) { timerSpace.toDp() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.exercises.isEmpty()) {
@@ -157,7 +179,14 @@ fun WorkoutScreen(
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
             SnackbarHost(snackbar)
-            timer?.let { RestTimerBar(it, viewModel.restTimer::adjust, viewModel.restTimer::skip) }
+            timer?.let {
+                RestTimerBar(
+                    it,
+                    viewModel.restTimer::adjust,
+                    viewModel.restTimer::skip,
+                    Modifier.testTag(REST_TIMER_TAG).onSizeChanged { size -> timerBarHeight = size.height },
+                )
+            }
         }
     }
 
@@ -472,9 +501,17 @@ private fun SetRow(row: SetUi, exercise: ExerciseUi, asRpe: Boolean, viewModel: 
             }
         }
         if (exercise.showExtra) ExtraRow(set, row.ghost, label) { viewModel.setExtra(set.id, it) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GhostValue(row.ghost, asRpe, Modifier.weight(1f).padding(end = 6.dp))
+        val intensity = @Composable {
             if (set.type != SetType.WARMUP) IntensityPills(set.rir, asRpe, { viewModel.setRir(set.id, it) })
+        }
+        if (LocalDensity.current.fontScale > MAX_FONT_SCALE_SIDE_BY_SIDE) {
+            GhostValue(row.ghost, asRpe, Modifier.fillMaxWidth())
+            intensity()
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GhostValue(row.ghost, asRpe, Modifier.weight(1f).padding(end = 6.dp))
+                intensity()
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.irongrid.app.AppContainer
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.seed.MovementDefaults
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -19,6 +20,7 @@ class ExerciseEditViewModel(private val container: AppContainer, private val exe
     var photoError by mutableStateOf(false)
         private set
     private var original: ExerciseEntity? = null
+    private var patternChosen = false
 
     val isNew: Boolean get() = exerciseId == 0L
     val hasChanges: Boolean get() = draft != original
@@ -32,8 +34,16 @@ class ExerciseEditViewModel(private val container: AppContainer, private val exe
         }
     }
 
+    /** New exercises get a movement pattern that fits their name, until the user picks one. */
     fun update(transform: (ExerciseEntity) -> ExerciseEntity) {
-        draft = draft?.let(transform)
+        draft = draft?.let(transform)?.let { if (isNew && !patternChosen) MovementDefaults.suggest(it) else it }
+    }
+
+    fun updateStrength(transform: (ExerciseEntity) -> ExerciseEntity) {
+        val before = draft ?: return
+        val after = transform(before)
+        if (after.movementPattern != before.movementPattern || after.strengthFactor != before.strengthFactor) patternChosen = true
+        update { after }
     }
 
     fun photoFile(name: String): File = container.photos.file(name)

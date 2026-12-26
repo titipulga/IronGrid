@@ -49,7 +49,9 @@ import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.Sex
 import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.domain.Format
+import com.irongrid.app.domain.hypertrophy.VolumeZone
 import com.irongrid.app.ui.components.BodyweightSheet
 import com.irongrid.app.ui.components.ChartPoint
 import com.irongrid.app.ui.components.ConfirmDialog
@@ -67,6 +69,7 @@ import com.irongrid.app.ui.components.SectionTitle
 import com.irongrid.app.ui.components.SegmentedSwitcher
 import com.irongrid.app.ui.components.SwitchRow
 import com.irongrid.app.ui.components.ValueStepper
+import com.irongrid.app.ui.components.VolumePresetList
 import com.irongrid.app.ui.components.launchOrExplain
 import com.irongrid.app.ui.screens.training.stepIncrement
 import com.irongrid.app.ui.theme.IronColors
@@ -123,7 +126,7 @@ fun SettingsScreen() {
 
     if (logWeight) BodyweightSheet(bodyweights.lastOrNull()?.weightKg, viewModel::logBodyweight) { logWeight = false }
     editMuscle?.let { muscle ->
-        settings?.let { LandmarkSheet(muscle, it.landmarksFor(muscle), { value -> viewModel.setLandmarks(muscle, value) }) { editMuscle = null } }
+        settings?.let { LandmarkSheet(muscle, it.landmarksFor(muscle), it.volumePreset, { value -> viewModel.setLandmarks(muscle, value) }) { editMuscle = null } }
     }
     restoreFrom?.let { uri ->
         ConfirmDialog(
@@ -188,8 +191,10 @@ private fun ProfileCard(settings: AppSettings, entries: List<BodyweightEntity>, 
 @Composable
 private fun HypertrophyCard(settings: AppSettings, viewModel: SettingsViewModel, onEdit: (MuscleGroup) -> Unit) {
     IronCard {
-        SectionTitle("Hypertrophie")
-        FieldLabel("Sekundäre Muskeln zählen als", Modifier.padding(top = 10.dp, bottom = 6.dp))
+        SectionTitle("Hypertrophie-Einstellungen")
+        FieldLabel("Volumen-Preset", Modifier.padding(top = 10.dp, bottom = 6.dp))
+        VolumePresetList(settings, viewModel::applyPreset)
+        FieldLabel("Sekundäre Muskeln zählen als", Modifier.padding(top = 14.dp, bottom = 6.dp))
         SegmentedSwitcher(
             listOf(0.0, 0.5, 1.0),
             settings.secondarySetWeight,
@@ -206,7 +211,7 @@ private fun HypertrophyCard(settings: AppSettings, viewModel: SettingsViewModel,
             ) {
                 Text(muscle.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = IronColors.TextPrimary)
                 Text(
-                    "${Format.sets(landmarks.optimalMin)}–${Format.sets(landmarks.optimalMax)}",
+                    VolumeZone.OPTIMAL.range(landmarks),
                     style = NumberStyles.Medium,
                     color = if (custom) IronColors.Green else IronColors.TextSecondary,
                 )
@@ -216,7 +221,13 @@ private fun HypertrophyCard(settings: AppSettings, viewModel: SettingsViewModel,
 }
 
 @Composable
-private fun LandmarkSheet(muscle: MuscleGroup, landmarks: VolumeLandmarks, onChange: (VolumeLandmarks?) -> Unit, onDismiss: () -> Unit) {
+private fun LandmarkSheet(
+    muscle: MuscleGroup,
+    landmarks: VolumeLandmarks,
+    preset: VolumePreset,
+    onChange: (VolumeLandmarks?) -> Unit,
+    onDismiss: () -> Unit,
+) {
     IronSheet(muscle.label, onDismiss, subtitle = "Sätze pro Woche. Erhöhe die Werte, wenn du diesen Muskel spezialisierst.") {
         fun steps(value: Double) = Format.sets(value)
         ValueStepper(
@@ -237,7 +248,12 @@ private fun LandmarkSheet(muscle: MuscleGroup, landmarks: VolumeLandmarks, onCha
             { onChange(landmarks.copy(optimalMax = maxOf(landmarks.optimalMax - 1, landmarks.optimalMin))) },
             { onChange(landmarks.copy(optimalMax = landmarks.optimalMax + 1)) },
         )
-        SecondaryButton("Auf 10–20 zurücksetzen", { onChange(null) }, Modifier.fillMaxWidth(), enabled = landmarks != AppSettings.DEFAULT_LANDMARKS)
+        SecondaryButton(
+            "Auf Preset zurücksetzen (${VolumeZone.OPTIMAL.range(preset.landmarks)})",
+            { onChange(null) },
+            Modifier.fillMaxWidth(),
+            enabled = landmarks != preset.landmarks,
+        )
     }
 }
 

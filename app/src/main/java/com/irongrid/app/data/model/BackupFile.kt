@@ -28,6 +28,8 @@ data class BackupFile(
 ) {
     companion object {
         const val APP_ID = "IronGrid"
-        const val VERSION = 1
+
+        /** 2 (v1.1): exercises know whether the bodyweight counts, more of them have a movement pattern. */
+        const val VERSION = 2
     }
 }

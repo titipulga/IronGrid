@@ -44,6 +44,7 @@ import com.irongrid.app.appViewModel
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
 import com.irongrid.app.data.model.MovementPattern
+import com.irongrid.app.data.seed.MovementDefaults
 import com.irongrid.app.domain.Format
 import com.irongrid.app.ui.components.ConfirmDialog
 import com.irongrid.app.ui.components.FieldLabel
@@ -61,6 +62,7 @@ import com.irongrid.app.ui.components.ScreenPadding
 import com.irongrid.app.ui.components.SecondaryButton
 import com.irongrid.app.ui.components.SectionTitle
 import com.irongrid.app.ui.components.SegmentedSwitcher
+import com.irongrid.app.ui.components.SwitchRow
 import com.irongrid.app.ui.components.ValueStepper
 import com.irongrid.app.ui.components.launchOrExplain
 import com.irongrid.app.ui.theme.CardShape
@@ -108,7 +110,7 @@ fun ExerciseEditScreen(exerciseId: Long, onBack: () -> Unit, onOpenChart: (Long)
                     { primary, secondary -> viewModel.update { it.copy(primaryMuscles = primary, secondaryMuscles = secondary) } },
                 )
             }
-            StrengthReferenceCard(draft, viewModel::update)
+            StrengthReferenceCard(draft, viewModel::updateStrength)
         }
         PrimaryButton(
             "Speichern",
@@ -155,16 +157,9 @@ private fun IdentityCard(draft: ExerciseEntity, update: Update) {
             LabeledTextField("Name", draft.name, { v -> update { it.copy(name = v) } }, placeholder = "z. B. Beinpresse horizontal")
             LabeledTextField("Marke / Typ", draft.brand, { v -> update { it.copy(brand = v) } }, placeholder = "z. B. gym80")
             FieldLabel("Geräteart")
-            EquipmentSelector(draft.equipmentType) { type -> update { it.withEquipment(type) } }
+            EquipmentSelector(draft.equipmentType) { type -> update { it.copy(equipmentType = type) } }
         }
     }
-}
-
-/** Bodyweight exercises move the body on top of the logged weight, all others do not. */
-private fun ExerciseEntity.withEquipment(type: EquipmentType): ExerciseEntity = when (type) {
-    equipmentType -> this
-    EquipmentType.BODYWEIGHT -> copy(equipmentType = type, bodyweightFactor = 1.0)
-    else -> copy(equipmentType = type, bodyweightFactor = 0.0)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -269,18 +264,13 @@ fun MachinePhoto(file: File, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Movement pattern and what counts as load: everything that decides about e1RM and relative strength. */
 @Composable
 private fun StrengthReferenceCard(draft: ExerciseEntity, update: Update) {
     IronCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("Kraft-Einordnung")
-            Hint("Das Bewegungsmuster bestimmt, womit deine relative Kraft verglichen wird.")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MovementPattern.entries.forEach { pattern ->
-                    Pill(pattern.label, draft.movementPattern == pattern, { update { it.copy(movementPattern = pattern) } })
-                }
-            }
+            SectionTitle("Bewegungsmuster")
+            StrengthFields(draft, update)
             if (draft.movementPattern.isMajor) {
                 // Steps of 0.05
                 fun step(steps: Int) = update {
@@ -296,4 +286,23 @@ private fun StrengthReferenceCard(draft: ExerciseEntity, update: Update) {
             }
         }
     }
+}
+
+/** Shared by the setup screen and the form for own exercises. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StrengthFields(draft: ExerciseEntity, update: Update) {
+    Hint("Unter diesem Muster erscheint die Übung in deiner relativen Kraft.")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MovementPattern.choices.forEach { pattern ->
+            Pill(pattern.label, draft.movementPattern == pattern, { update { MovementDefaults.withPattern(it, pattern) } })
+        }
+    }
+    val share = (draft.copy(usesBodyweightLoad = true).bodyweightShare * 100).roundToInt()
+    SwitchRow(
+        "Körpergewicht zählt als Last",
+        draft.usesBodyweightLoad,
+        { on -> update { it.copy(usesBodyweightLoad = on) } },
+        if (share < 100) "Rechnet $share % deines Körpergewichts ins e1RM ein" else "Nur für Klimmzüge, Dips oder Liegestütze",
+    )
 }

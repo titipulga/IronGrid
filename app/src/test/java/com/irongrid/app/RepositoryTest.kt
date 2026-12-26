@@ -5,10 +5,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.db.SessionWithExercises
 import com.irongrid.app.data.db.TemplateExerciseEntity
+import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.data.repository.CompletionResult
 import com.irongrid.app.data.repository.InvalidBackupException
 import com.irongrid.app.data.seed.ExerciseCatalog
@@ -148,7 +151,11 @@ class RepositoryTest {
         container.photos.write("a.jpg", byteArrayOf(1, 2, 3))
         container.bodyweights.log(LocalDate.of(2026, 12, 1), 82.4)
         container.settings.update { it.copy(restTimerSeconds = 180, availablePlatesKg = listOf(20.0, 1.25)) }
+        container.settings.applyVolumePreset(VolumePreset.LOW_VOLUME)
         container.settings.setLandmarks(MuscleGroup.CHEST, VolumeLandmarks(8.0, 14.0, 24.0))
+        // Both decisions differ from the defaults and must survive the seeding after the import.
+        container.exercises.save(exercise("std_dips").copy(usesBodyweightLoad = false))
+        container.exercises.save(exercise("gym80_pec_deck").copy(movementPattern = MovementPattern.ISOLATION))
         val before = snapshot()
         val file = ByteArrayOutputStream().also { container.backup.exportJson(it) }.toByteArray()
 
@@ -156,7 +163,7 @@ class RepositoryTest {
         container.templates.delete(template)
         container.photos.delete("a.jpg")
         container.bodyweights.log(LocalDate.of(2026, 12, 2), 99.0)
-        container.settings.update { it.copy(restTimerSeconds = 60, landmarks = emptyMap()) }
+        container.settings.update { it.copy(restTimerSeconds = 60, landmarks = emptyMap(), volumePreset = VolumePreset.HIGH_VOLUME) }
 
         val summary = container.backup.importJson(file.inputStream())
         assertEquals(1, summary.sessions)
@@ -171,6 +178,27 @@ class RepositoryTest {
         container.bodyweights.entries.first(),
         container.settings.settings.first(),
     )
+
+    @Test
+    fun `a preset sets all muscles at once, overrides come on top`() = runBlocking {
+        suspend fun settings() = container.settings.settings.first()
+        val own = VolumeLandmarks(4.0, 7.0, 12.0)
+        // The settings outlive a single test.
+        container.settings.update { AppSettings() }
+        container.settings.setLandmarks(MuscleGroup.CHEST, own)
+        assertEquals(VolumePreset.STANDARD, settings().volumePreset)
+        container.settings.applyVolumePreset(VolumePreset.LOW_VOLUME)
+        assertTrue(MuscleGroup.entries.all { settings().landmarksFor(it) == VolumeLandmarks(3.0, 5.0, 10.0) })
+
+        container.settings.setLandmarks(MuscleGroup.LATS, own)
+        assertEquals(own, settings().landmarksFor(MuscleGroup.LATS))
+        assertEquals(setOf(MuscleGroup.LATS), settings().landmarks.keys)
+        // The values of the preset are no override, the ones of another preset are.
+        container.settings.setLandmarks(MuscleGroup.LATS, VolumePreset.LOW_VOLUME.landmarks)
+        assertTrue(settings().landmarks.isEmpty())
+        container.settings.setLandmarks(MuscleGroup.LATS, VolumePreset.STANDARD.landmarks)
+        assertEquals(VolumePreset.STANDARD.landmarks, settings().landmarksFor(MuscleGroup.LATS))
+    }
 
     @Test
     fun `broken backups change nothing`() = runBlocking {

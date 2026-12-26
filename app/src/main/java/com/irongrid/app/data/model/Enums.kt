@@ -39,8 +39,12 @@ enum class EquipmentType(val label: String) {
 
     /** Weight comes from discs that are loaded onto a bar or a sleeve. */
     val usesPlates: Boolean get() = this == PLATE_LOADED || this == BARBELL
+
+    /** Levers or pulleys stand between the weight and the lifter. */
+    val isMachine: Boolean get() = this == PIN_LOADED || this == PLATE_LOADED || this == CABLE
 }
 
+/** The names are persisted: [ISOLATION] dates from v1.0 and means that an exercise has no pattern. */
 enum class MovementPattern(val label: String, val isMajor: Boolean) {
     HORIZONTAL_PRESS("Horizontales Drücken", true),
     VERTICAL_PRESS("Vertikales Drücken", true),
@@ -48,7 +52,12 @@ enum class MovementPattern(val label: String, val isMajor: Boolean) {
     VERTICAL_PULL("Vertikales Ziehen", true),
     QUAD_DOMINANT("Kniedominant", true),
     HIP_HINGE("Hüftdominant", true),
-    ISOLATION("Isolation / Sonstige", false),
+    ISOLATION("Keines", false);
+
+    companion object {
+        /** Order for selection, "Keines" first. */
+        val choices: List<MovementPattern> = listOf(ISOLATION) + entries.filter { it.isMajor }
+    }
 }
 
 enum class SetType(val label: String, val badge: String) {

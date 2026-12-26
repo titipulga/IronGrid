@@ -6,6 +6,7 @@ import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.domain.Format
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -16,7 +17,21 @@ enum class VolumeZone(val label: String) {
     OPTIMAL("Optimal"),
     HIGH("Sehr hoch");
 
+    /** Weekly sets that fall into this zone, for example "3–4,5". Sets count in halves. */
+    fun range(landmarks: VolumeLandmarks): String {
+        fun span(from: Double, to: Double) = if (to <= from) Format.sets(from) else "${Format.sets(from)}–${Format.sets(to)}"
+        return when (this) {
+            UNTRAINED -> "0"
+            LOW -> span(HALF_SET, landmarks.mev - HALF_SET)
+            MODERATE -> span(landmarks.mev, landmarks.optimalMin - HALF_SET)
+            OPTIMAL -> span(landmarks.optimalMin, landmarks.optimalMax)
+            HIGH -> "> ${Format.sets(landmarks.optimalMax)}"
+        }
+    }
+
     companion object {
+        private const val HALF_SET = 0.5
+
         fun of(sets: Double, landmarks: VolumeLandmarks): VolumeZone = when {
             sets <= 0.0 -> UNTRAINED
             sets < landmarks.mev -> LOW

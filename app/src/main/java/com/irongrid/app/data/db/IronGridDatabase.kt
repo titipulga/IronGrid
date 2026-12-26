@@ -16,7 +16,7 @@ import androidx.room.TypeConverters
         SetEntity::class,
         BodyweightEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -27,7 +27,11 @@ abstract class IronGridDatabase : RoomDatabase() {
     abstract fun bodyweightDao(): BodyweightDao
 
     companion object {
-        fun create(context: Context): IronGridDatabase =
-            Room.databaseBuilder(context, IronGridDatabase::class.java, "irongrid.db").build()
+        const val FILE_NAME = "irongrid.db"
+
+        fun create(context: Context, name: String = FILE_NAME): IronGridDatabase =
+            Room.databaseBuilder(context, IronGridDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

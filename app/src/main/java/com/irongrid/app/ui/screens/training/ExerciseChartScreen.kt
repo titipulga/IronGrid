@@ -81,11 +81,22 @@ fun exerciseProgress(exercise: ExerciseEntity, sets: List<LoggedSet>, bodyweight
             )
         }
 
+/** Crunches with 0 kg or planks: only the reps say something about the progress. */
+private fun isUnloaded(progress: List<ExerciseProgress>) = progress.all { it.topSetKg <= 0.0 && it.e1rmKg == null }
+
+private const val NO_VALUE = "—"
+
 private enum class Metric(val label: String, val value: (ExerciseProgress) -> Double?, val format: (Double) -> String) {
     TOP_SET("Top-Satz", { it.topSetKg }, { "${Format.kg(it)} kg" }),
     E1RM("e1RM", { it.e1rmKg }, { "${Format.oneDecimal(it)} kg" }),
     VOLUME("Volumen", { it.volumeKg }, { "${Format.volume(it)} kg" }),
     RATIO("× BW", { it.ratio }, { "${Format.ratio(it)} BW" }),
+    REPS("Wdh.", { it.topSetReps.toDouble() }, { "${Format.sets(it)} Wdh." });
+
+    companion object {
+        val loaded = listOf(TOP_SET, E1RM, VOLUME, RATIO)
+        val unloaded = listOf(REPS, E1RM)
+    }
 }
 
 class ExerciseChartViewModel(container: AppContainer, exerciseId: Long) : ViewModel() {
@@ -104,7 +115,7 @@ class ExerciseChartViewModel(container: AppContainer, exerciseId: Long) : ViewMo
 fun ExerciseChartScreen(exerciseId: Long, onBack: () -> Unit) {
     val viewModel = appViewModel(key = "chart-$exerciseId") { ExerciseChartViewModel(it, exerciseId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    var metric by rememberSaveable { mutableStateOf(Metric.E1RM) }
+    var chosen by rememberSaveable { mutableStateOf<Metric?>(null) }
 
     Column {
         IronTopBar(ui?.exercise?.name.orEmpty(), onBack)
@@ -113,20 +124,24 @@ fun ExerciseChartScreen(exerciseId: Long, onBack: () -> Unit) {
             EmptyState(Icons.AutoMirrored.Rounded.ShowChart, "Noch keine Daten", "Logge den ersten Arbeitssatz dieser Übung, dann siehst du hier deinen Verlauf.")
             return@Column
         }
+        val unloaded = isUnloaded(progress) && ui?.exercise?.usesBodyweightLoad != true
+        val metrics = if (unloaded) Metric.unloaded else Metric.loaded
+        val metric = chosen?.takeIf { it in metrics } ?: if (unloaded) Metric.REPS else Metric.E1RM
         LazyColumn(
             contentPadding = PaddingValues(ScreenPadding, 4.dp, ScreenPadding, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatTile("${Format.kg(progress.maxOf { it.topSetKg })} kg", "Schwerster Satz", Modifier.weight(1f))
+                    if (unloaded) StatTile(progress.maxOf { it.topSetReps }.toString(), "Meiste Wdh.", Modifier.weight(1f))
+                    else StatTile("${Format.kg(progress.maxOf { it.topSetKg })} kg", "Schwerster Satz", Modifier.weight(1f))
                     StatTile(
-                        progress.mapNotNull { it.e1rmKg }.maxOrNull()?.let { "${Format.oneDecimal(it)} kg" } ?: "–",
+                        progress.mapNotNull { it.e1rmKg }.maxOrNull()?.let { "${Format.oneDecimal(it)} kg" } ?: NO_VALUE,
                         "Bestes e1RM",
                         Modifier.weight(1f),
                     )
                     StatTile(
-                        progress.mapNotNull { it.ratio }.maxOrNull()?.let(Format::ratio) ?: "–",
+                        progress.mapNotNull { it.ratio }.maxOrNull()?.let(Format::ratio) ?: NO_VALUE,
                         "Beste rel. Kraft",
                         Modifier.weight(1f),
                     )
@@ -134,10 +149,14 @@ fun ExerciseChartScreen(exerciseId: Long, onBack: () -> Unit) {
             }
             item {
                 IronCard {
-                    SegmentedSwitcher(Metric.entries, metric, { it.label }, { metric = it })
+                    SegmentedSwitcher(metrics, metric, { it.label }, { chosen = it })
                     val points = progress.mapNotNull { entry -> metric.value(entry)?.let { ChartPoint(entry.date, it) } }
                     if (points.isEmpty()) {
-                        Hint("Für diesen Wert fehlt dein Körpergewicht. Logge es unter Einstellungen.", Modifier.padding(top = 14.dp))
+                        Hint(
+                            if (unloaded) "Ohne Zusatzgewicht gibt es kein e1RM. Deine Wiederholungen und Sätze zählen trotzdem."
+                            else "Für diesen Wert fehlt dein Körpergewicht. Logge es unter Einstellungen.",
+                            Modifier.padding(top = 14.dp),
+                        )
                     } else {
                         LineChart(points, metric.format, Modifier.padding(top = 14.dp), height = 220.dp)
                     }
@@ -163,8 +182,8 @@ private fun ProgressTable(progress: List<ExerciseProgress>) {
                 Text(Format.numericDate(entry.date), Modifier.weight(1f), style = NumberStyles.Small, color = IronColors.TextPrimary, maxLines = 1)
                 listOf(
                     "${Format.kg(entry.topSetKg)} × ${entry.topSetReps}" to 100,
-                    (entry.e1rmKg?.let(Format::oneDecimal) ?: "–") to 64,
-                    (entry.ratio?.let(Format::ratio) ?: "–") to 56,
+                    (entry.e1rmKg?.let(Format::oneDecimal) ?: NO_VALUE) to 64,
+                    (entry.ratio?.let(Format::ratio) ?: NO_VALUE) to 56,
                 ).forEach { (text, width) ->
                     Text(text, Modifier.width(width.dp), style = NumberStyles.Small, color = IronColors.TextPrimary, textAlign = TextAlign.End, maxLines = 1)
                 }

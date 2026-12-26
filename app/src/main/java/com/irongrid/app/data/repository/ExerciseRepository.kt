@@ -15,10 +15,15 @@ class ExerciseRepository(private val dao: ExerciseDao, private val photos: Photo
     fun observe(id: Long): Flow<ExerciseEntity?> = dao.observe(id)
     suspend fun get(id: Long): ExerciseEntity? = dao.get(id)
 
-    /** Adds catalog entries that are not in the database yet, existing ones are never touched. */
+    /**
+     * Adds catalog entries that are not in the database yet, existing ones are never touched.
+     * Entries that the user already created under the same name are left out.
+     */
     suspend fun seedCatalog() {
-        val known = dao.getSeedKeys().toSet()
-        val missing = ExerciseCatalog.entries.filter { it.seedKey !in known }
+        val existing = dao.getAll()
+        val keys = existing.map { it.seedKey }.toSet()
+        val names = existing.map { it.name.lowercase() }.toSet()
+        val missing = ExerciseCatalog.entries.filter { it.seedKey !in keys && it.name.lowercase() !in names }
         if (missing.isNotEmpty()) dao.insertAll(missing)
     }
 

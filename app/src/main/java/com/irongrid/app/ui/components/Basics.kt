@@ -133,8 +133,8 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier, color: Color = IronColors.TextMuted) {
-    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color)
+fun Hint(text: String, modifier: Modifier = Modifier, color: Color = IronColors.TextMuted, textAlign: TextAlign? = null) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color, textAlign = textAlign)
 }
 
 /** Segmented control that switches between the sub-pages of a screen. */

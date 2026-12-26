@@ -33,6 +33,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.seed.MovementDefaults
 import com.irongrid.app.ui.components.FieldLabel
 import com.irongrid.app.ui.components.Hint
 import com.irongrid.app.ui.components.IronCard
@@ -45,6 +46,7 @@ import com.irongrid.app.ui.components.SecondaryButton
 import com.irongrid.app.ui.screens.machines.CatalogFilters
 import com.irongrid.app.ui.screens.machines.CatalogQuery
 import com.irongrid.app.ui.screens.machines.EquipmentSelector
+import com.irongrid.app.ui.screens.machines.StrengthFields
 import com.irongrid.app.ui.theme.IronColors
 import kotlinx.coroutines.launch
 
@@ -132,22 +134,31 @@ private fun PickerRow(exercise: ExerciseEntity, selected: Boolean, onClick: () -
 
 @Composable
 private fun CreateExerciseForm(initialName: String, onBack: () -> Unit, onSave: (ExerciseEntity) -> Unit) {
-    var draft by remember { mutableStateOf(ExerciseEntity(name = initialName, equipmentType = EquipmentType.PIN_LOADED)) }
+    var input by remember { mutableStateOf(ExerciseEntity(name = initialName, equipmentType = EquipmentType.PIN_LOADED)) }
+    var patternChosen by remember { mutableStateOf(false) }
+    // The pattern follows the name until the user picks one.
+    val draft = if (patternChosen) input else MovementDefaults.suggest(input)
     Column {
         IronTopBar("Eigene Übung", onBack = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            LabeledTextField("Name", draft.name, { draft = draft.copy(name = it) }, placeholder = "z. B. Beinpresse horizontal")
+            LabeledTextField("Name", draft.name, { input = draft.copy(name = it) }, placeholder = "z. B. Beinpresse horizontal")
             FieldLabel("Geräteart")
-            EquipmentSelector(draft.equipmentType) { draft = draft.copy(equipmentType = it) }
+            EquipmentSelector(draft.equipmentType) { input = draft.copy(equipmentType = it) }
             FieldLabel("Beanspruchte Muskeln")
             MuscleSelector(
                 draft.primaryMuscles,
                 draft.secondaryMuscles,
-                { primary, secondary -> draft = draft.copy(primaryMuscles = primary, secondaryMuscles = secondary) },
+                { primary, secondary -> input = draft.copy(primaryMuscles = primary, secondaryMuscles = secondary) },
             )
+            FieldLabel("Bewegungsmuster")
+            StrengthFields(draft) { transform ->
+                val changed = transform(draft)
+                if (changed.movementPattern != draft.movementPattern) patternChosen = true
+                input = changed
+            }
             Hint("Sitzhöhe, Leergewicht und Foto kannst du später unter Geräte ergänzen.")
         }
         PrimaryButton(
@@ -157,7 +168,6 @@ private fun CreateExerciseForm(initialName: String, onBack: () -> Unit, onSave: 
                     draft.copy(
                         name = draft.name.trim(),
                         baseWeightKg = if (draft.equipmentType == EquipmentType.BARBELL) 20.0 else 0.0,
-                        bodyweightFactor = if (draft.equipmentType == EquipmentType.BODYWEIGHT) 1.0 else 0.0,
                     ),
                 )
             },

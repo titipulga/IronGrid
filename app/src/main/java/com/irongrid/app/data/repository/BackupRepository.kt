@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.irongrid.app.data.db.IronGridDatabase
 import com.irongrid.app.data.db.SetEntity
 import com.irongrid.app.data.model.BackupFile
+import com.irongrid.app.data.seed.MovementDefaults
 import com.irongrid.app.domain.Format
 import com.irongrid.app.domain.calculator.BodyweightHistory
 import com.irongrid.app.domain.calculator.OneRepMaxCalculator
@@ -117,7 +118,7 @@ class BackupRepository(
             backup.sessionExercises.all { it.sessionId in sessionIds && it.exerciseId in exerciseIds } &&
             backup.sets.all { it.sessionExerciseId in sessionExerciseIds }
         if (!consistent) throw InvalidBackupException("Das Backup ist unvollständig oder beschädigt.")
-        return backup
+        return if (backup.version < 2) backup.copy(exercises = backup.exercises.map(MovementDefaults::upgradeFromV1)) else backup
     }
 
     /** Semicolons, decimal commas and a BOM: opens directly in a German Excel. */

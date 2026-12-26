@@ -13,6 +13,7 @@ import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.Sex
 import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.data.model.VolumePreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,8 +32,12 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { write(it, transform(read(it))) }
     }
 
+    /** Sets the targets of all muscles at once, which includes the ones that were adjusted individually. */
+    suspend fun applyVolumePreset(preset: VolumePreset) = update { it.copy(volumePreset = preset, landmarks = emptyMap()) }
+
+    /** Overrides the preset for one muscle, null returns to it. */
     suspend fun setLandmarks(muscle: MuscleGroup, landmarks: VolumeLandmarks?) = update {
-        val value = landmarks?.normalized()?.takeIf { l -> l != AppSettings.DEFAULT_LANDMARKS }
+        val value = landmarks?.normalized()?.takeIf { l -> l != it.volumePreset.landmarks }
         it.copy(landmarks = if (value == null) it.landmarks - muscle else it.landmarks + (muscle to value))
     }
 
@@ -50,6 +55,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             sex = enumOrDefault(prefs[SEX], defaults.sex),
             landmarks = prefs[LANDMARKS]?.let(::decodeLandmarks) ?: defaults.landmarks,
             multipressWeightKg = prefs[MULTIPRESS] ?: defaults.multipressWeightKg,
+            volumePreset = enumOrDefault(prefs[VOLUME_PRESET], defaults.volumePreset),
         )
     }
 
@@ -63,6 +69,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         prefs[SEX] = s.sex.name
         prefs[LANDMARKS] = Json.encodeToString(s.landmarks.mapValues { it.value.normalized() })
         prefs[MULTIPRESS] = s.multipressWeightKg.coerceIn(0.0, 100.0)
+        prefs[VOLUME_PRESET] = s.volumePreset.name
     }
 
     private fun decodeLandmarks(json: String): Map<MuscleGroup, VolumeLandmarks> =
@@ -81,5 +88,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val SEX = stringPreferencesKey("sex")
         val LANDMARKS = stringPreferencesKey("landmarks")
         val MULTIPRESS = doublePreferencesKey("multipress_weight")
+        val VOLUME_PRESET = stringPreferencesKey("volume_preset")
     }
 }

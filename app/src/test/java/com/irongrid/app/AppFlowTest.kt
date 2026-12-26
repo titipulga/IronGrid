@@ -3,7 +3,10 @@ package com.irongrid.app
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -34,9 +38,13 @@ import com.irongrid.app.data.db.SetEntity
 import com.irongrid.app.data.db.TemplateExerciseEntity
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.model.Sex
+import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.data.seed.ExerciseCatalog
 import com.irongrid.app.domain.Week
 import com.irongrid.app.ui.components.NO_FILE_APP
+import com.irongrid.app.ui.screens.training.REST_TIMER_TAG
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -45,12 +53,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
-import java.time.LocalDate
-import java.time.ZoneId
 
 private const val STATUS_BAR_DP = 32
 private const val NAVIGATION_BAR_DP = 48
@@ -110,7 +117,7 @@ class AppFlowTest {
                 )
                 plan.forEachIndexed { index, (key, base) ->
                     val item = dao.insertSessionExercise(SessionExerciseEntity(sessionId = session, exerciseId = id(key), orderIndex = index, targetSets = 4))
-                    val kg = base + ((11 - week) / 2) * 2.5
+                    val kg = base + ((11 - week) / 2) * if (base < 20) 0.5 else 2.5
                     val extra = if (key == "gym80_lat_pulldown") 2.5 else 0.0
                     dao.insertSets(
                         List(4) {
@@ -370,6 +377,132 @@ class AppFlowTest {
         waitForText("Sitz: 4")
         waitForText("leer 47,5 kg")
         shot("51_machine_saved")
+    }
+
+    @Test
+    fun volumePresets() {
+        demoData()
+        tab("Hypertrophie")
+        waitForText("Diese Woche")
+        waitForText("Optimal 10–20")
+        rule.onNodeWithText("Standard Hypertrophie").performClick()
+        waitForText("Volumen-Preset")
+        shot("15_preset_sheet")
+        rule.onNodeWithText("Low-Volume / Intensität").performClick()
+        waitForText("Optimal 5–10")
+        rule.onNodeWithContentDescription("Vorherige Woche").performClick()
+        waitForText("Letzte Woche")
+        shot("16_hypertrophy_low_volume")
+        rule.onAllNodesWithText("Low-Volume / Intensität").onFirst().assertIsDisplayed()
+
+        tab("Einstellungen")
+        waitForText("Körpergewicht & Profil")
+        scrollTo("Hypertrophie-Einstellungen")
+        scrollTo("Rücken")
+        rule.onNodeWithText("High-Volume").performScrollTo().performClick()
+        rule.waitUntil(5_000) { runBlocking { container.settings.settings.first().volumePreset == VolumePreset.HIGH_VOLUME } }
+        shot("63_settings_presets")
+    }
+
+    private fun assertEndIsAboveTheTimer(name: String) {
+        demoData()
+        waitForText("Oberkörper A")
+        rule.onAllNodesWithText("Training starten").onFirst().performClick()
+        waitForText("Beenden")
+        scrollTo("Übung hinzufügen")
+        rule.onAllNodesWithText("Pause ", substring = true).onFirst().performClick()
+        waitForText("Skip")
+        // Without any scrolling by the user.
+        rule.mainClock.advanceTimeBy(1_000)
+        shot(name)
+        val bar = rule.onNodeWithTag(REST_TIMER_TAG).getUnclippedBoundsInRoot()
+        listOf("Übung hinzufügen", "Satz hinzufügen").forEach { button ->
+            val nodes = rule.onAllNodesWithText(button)
+            val bottom = nodes[nodes.fetchSemanticsNodes().lastIndex].getUnclippedBoundsInRoot().bottom
+            assertTrue("$button ends at $bottom, the timer starts at ${bar.top}", bottom <= bar.top)
+        }
+    }
+
+    @Test
+    fun timerNeverCoversTheEndOfTheWorkout() = assertEndIsAboveTheTimer("29_workout_end_with_timer")
+
+    @Test
+    @Config(qualifiers = "+w360dp-h640dp")
+    fun timerNeverCoversTheEndWithLargeText() {
+        RuntimeEnvironment.setFontScale(1.6f)
+        rule.activityRule.scenario.recreate()
+        assertEndIsAboveTheTimer("73_large_text_with_timer")
+    }
+
+    @Test
+    fun coreExerciseWithoutWeight() {
+        demoData()
+        tab("Geräte")
+        waitForText("Bankdrücken")
+        rule.onNodeWithContentDescription("Eigenes Gerät anlegen").performClick()
+        waitForText("Speichern")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Matrix Beinstrecker")
+        rule.onAllNodesWithText("Quads").onFirst().performScrollTo().performClick()
+        rule.onNodeWithText("Körpergewicht zählt als Last").performScrollTo().assertIsOff()
+        rule.onNodeWithText("Kniedominant").assertIsOn()
+        shot("52_new_machine_pattern")
+        rule.onNodeWithText("Keines").performScrollTo().performClick()
+        rule.onNodeWithText("Keines").assertIsOn()
+        rule.onNodeWithContentDescription("Name").performScrollTo().performTextReplacement("Decline ab crunch")
+        rule.onNodeWithText("Quads · primär").performScrollTo().performClick()
+        rule.onNodeWithText("Quads · sekundär").performScrollTo().performClick()
+        rule.onAllNodesWithText("Bauch").onFirst().performScrollTo().performClick()
+        rule.onAllNodesWithText("Körpergewicht").onFirst().performScrollTo().performClick()
+        rule.onNodeWithText("Körpergewicht zählt als Last").performScrollTo().assertIsOff()
+        rule.onNodeWithText("Speichern").performClick()
+        waitForText("Bankdrücken")
+
+        val crunch = runBlocking {
+            val exercise = container.exercises.all.first { all -> all.any { it.name == "Decline ab crunch" } }.first { it.name == "Decline ab crunch" }
+            val dao = container.database.workoutDao()
+            listOf(9L to 18, 2L to 20).forEach { (ago, reps) ->
+                val start = millis(LocalDate.now().minusDays(ago), 12)
+                val session = dao.insertSession(SessionEntity(name = "Core", startedAt = start, finishedAt = start + 900_000))
+                val item = dao.insertSessionExercise(SessionExerciseEntity(sessionId = session, exerciseId = exercise.id, orderIndex = 0, targetSets = 1))
+                dao.insertSets(listOf(SetEntity(sessionExerciseId = item, orderIndex = 0, weightKg = 0.0, reps = reps, rir = 0, completed = true, completedAt = 1)))
+            }
+            exercise
+        }
+        assertEquals(false, crunch.usesBodyweightLoad)
+        tab("Hypertrophie")
+        waitForText("Diese Woche")
+        scrollTo("e1RM pro Übung")
+        waitForText("gym80 Beinstrecker")
+        rule.onAllNodesWithText("Decline ab crunch").assertCountEquals(0)
+
+        tab("Training")
+        rule.onNodeWithText("Verlauf").performClick()
+        waitForText("Core")
+        rule.onAllNodesWithText("Core").onFirst().performClick()
+        waitForText("Dauer")
+        rule.onNodeWithText("Decline ab crunch").performClick()
+        waitForText("Meiste Wdh.")
+        shot("31_chart_reps_only")
+        assertTrue(rule.onAllNodesWithText("—").fetchSemanticsNodes().size >= 2)
+        rule.onAllNodesWithText("e1RM").onFirst().performClick()
+        waitForText("Ohne Zusatzgewicht")
+    }
+
+    @Test
+    fun createExerciseInPicker() {
+        demoData()
+        rule.onAllNodesWithText("Training starten").onFirst().performClick()
+        waitForText("Beenden")
+        scrollTo("Übung hinzufügen")
+        rule.onNodeWithText("Übung hinzufügen").performClick()
+        waitForText("Übungen wählen")
+        rule.onNodeWithContentDescription("Übung oder Gerät suchen").performTextReplacement("Panatta Beinbeuger")
+        rule.onAllNodesWithText("anlegen", substring = true).onFirst().performClick()
+        waitForText("Eigene Übung")
+        rule.onNodeWithText("Hüftdominant").performScrollTo().assertIsOn()
+        shot("06_create_exercise")
+        rule.onNodeWithText("Körpergewicht zählt als Last").performScrollTo().assertIsOff()
+        shot("07_create_exercise_end")
     }
 
     @Test

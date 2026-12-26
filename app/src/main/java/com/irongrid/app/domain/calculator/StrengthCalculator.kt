@@ -6,6 +6,7 @@ import com.irongrid.app.data.db.LoggedSet
 import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.model.Sex
+import com.irongrid.app.data.seed.MovementDefaults
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -23,10 +24,37 @@ enum class StrengthLevel(val label: String) {
     }
 }
 
+/** Where the load of an exercise comes from, which decides how far it can be compared with others. */
+enum class StrengthKind(val label: String?, private val margin: Double) {
+    FREE_WEIGHT(null, 1.0),
+    MACHINE("Maschine", MACHINE_MARGIN),
+    ISOLATION("Isolation", ISOLATION_MARGIN);
+
+    /** Ratio that is compared with the barbell thresholds. */
+    fun normalise(ratio: Double, strengthFactor: Double): Double = ratio / (strengthFactor * margin)
+
+    companion object {
+        fun of(exercise: ExerciseEntity): StrengthKind = when {
+            MovementDefaults.isIsolation(exercise) -> ISOLATION
+            exercise.equipmentType.isMachine -> MACHINE
+            else -> FREE_WEIGHT
+        }
+    }
+}
+
+/**
+ * Levers and pulleys differ between machines and usually make the displayed weight feel lighter.
+ * Without this margin an average machine lift would be rated Stark or Elite too early.
+ */
+private const val MACHINE_MARGIN = 1.15
+
+/** Small muscles with long levers: here the loads are the least comparable between exercises. */
+private const val ISOLATION_MARGIN = 1.3
+
 /**
  * Bodyweight-relative reference values (e1RM / bodyweight) at which the levels
  * Fortgeschritten, Erfahren, Stark and Elite start. They describe the classic barbell lift of each
- * pattern, other exercises are normalised with [ExerciseEntity.strengthFactor] first.
+ * pattern, other exercises are normalised with [StrengthKind.normalise] first.
  */
 object StrengthStandards {
     private val male = mapOf(
@@ -74,7 +102,10 @@ data class ExerciseStrength(
     val ratio: Double?,
     /** 0–100, only for major movement patterns. */
     val score: Double?,
+    /** e1RM of the last workout against the first one in the window, null with a single workout. */
+    val progressPercent: Double? = null,
 ) {
+    val kind: StrengthKind get() = StrengthKind.of(exercise)
     val level: StrengthLevel? get() = score?.let(StrengthLevel::fromScore)
 }
 
@@ -105,15 +136,16 @@ object StrengthCalculator {
     const val WINDOW_DAYS = 84L
 
     /**
-     * Load that is really moved, including the share of the bodyweight for pull-ups and dips.
+     * Load that is really moved, including the bodyweight if the exercise uses it as load.
      * Null if that share is needed but no bodyweight is known.
      */
     fun effectiveLoad(exercise: ExerciseEntity, totalKg: Double, bodyweightKg: Double?): Double? = when {
-        exercise.bodyweightFactor <= 0.0 -> totalKg
+        !exercise.usesBodyweightLoad -> totalKg
         bodyweightKg == null -> null
-        else -> totalKg + exercise.bodyweightFactor * bodyweightKg
+        else -> totalKg + exercise.bodyweightShare * bodyweightKg
     }
 
+    /** Null for sets without any load, for example crunches with 0 kg. */
     fun e1rm(exercise: ExerciseEntity, set: LoggedSet, bodyweightKg: Double?): Double? =
         effectiveLoad(exercise, set.totalKg, bodyweightKg)
             ?.let { OneRepMaxCalculator.e1rm(it, set.reps, set.rir) }
@@ -136,15 +168,20 @@ object StrengthCalculator {
             .groupBy { it.exerciseId }
             .mapNotNull { (id, logged) ->
                 val exercise = exercises[id] ?: return@mapNotNull null
-                val best = logged.mapNotNull { set ->
-                    val day = Instant.ofEpochMilli(set.startedAt).atZone(zone).toLocalDate().toEpochDay()
-                    e1rm(exercise, set, bodyweights.at(day))
-                }.maxOrNull() ?: return@mapNotNull null
+                val perSession = logged.sortedBy { it.startedAt }.groupBy { it.sessionId }.values.mapNotNull { session ->
+                    session.mapNotNull { set ->
+                        val day = Instant.ofEpochMilli(set.startedAt).atZone(zone).toLocalDate().toEpochDay()
+                        e1rm(exercise, set, bodyweights.at(day))
+                    }.maxOrNull()
+                }
+                val best = perSession.maxOrNull() ?: return@mapNotNull null
                 val ratio = currentBodyweight?.let { best / it }
                 val score = ratio?.let {
-                    StrengthStandards.score(it / exercise.strengthFactor, exercise.movementPattern, sex)
+                    val comparable = StrengthKind.of(exercise).normalise(it, exercise.strengthFactor)
+                    StrengthStandards.score(comparable, exercise.movementPattern, sex)
                 }
-                ExerciseStrength(exercise, best, ratio, score)
+                val progress = if (perSession.size > 1) (perSession.last() / perSession.first() - 1) * 100 else null
+                ExerciseStrength(exercise, best, ratio, score, progress)
             }
             .sortedWith(compareByDescending<ExerciseStrength> { it.score ?: -1.0 }.thenByDescending { it.e1rmKg })
     }

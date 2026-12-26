@@ -10,6 +10,7 @@ import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.VolumeLandmarks
+import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.data.repository.InvalidBackupException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -38,6 +39,10 @@ class SettingsViewModel(private val container: AppContainer, private val app: Ap
 
     fun update(transform: (AppSettings) -> AppSettings) {
         container.scope.launch { container.settings.update(transform) }
+    }
+
+    fun applyPreset(preset: VolumePreset) {
+        container.scope.launch { container.settings.applyVolumePreset(preset) }
     }
 
     fun setLandmarks(muscle: MuscleGroup, landmarks: VolumeLandmarks?) {

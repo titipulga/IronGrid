@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.irongrid.app.AppContainer
 import com.irongrid.app.data.model.AppSettings
+import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.domain.Week
 import com.irongrid.app.domain.calculator.ExerciseStrength
 import com.irongrid.app.domain.calculator.IndexPoint
@@ -77,6 +78,10 @@ class HypertrophyViewModel(private val container: AppContainer) : ViewModel() {
 
     fun previousWeek() = offset.update { it - 1 }
     fun nextWeek() = offset.update { (it + 1).coerceAtMost(0) }
+
+    fun applyPreset(preset: VolumePreset) {
+        container.scope.launch { container.settings.applyVolumePreset(preset) }
+    }
 
     fun logBodyweight(date: LocalDate, weightKg: Double) {
         container.scope.launch { container.bodyweights.log(date, weightKg) }
