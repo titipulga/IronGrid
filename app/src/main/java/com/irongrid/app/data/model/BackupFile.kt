@@ -29,7 +29,10 @@ data class BackupFile(
     companion object {
         const val APP_ID = "IronGrid"
 
-        /** 2 (v1.1): exercises know whether the bodyweight counts, more of them have a movement pattern. */
-        const val VERSION = 2
+        /**
+         * 2 (v1.1): exercises know whether the bodyweight counts, more of them have a movement pattern.
+         * 3 (v1.2): sub-muscle weights, execution and pauses. All of them are optional.
+         */
+        const val VERSION = 3
     }
 }

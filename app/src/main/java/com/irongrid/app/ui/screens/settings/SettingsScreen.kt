@@ -274,6 +274,17 @@ private fun TrainingCard(settings: AppSettings, viewModel: SettingsViewModel) {
                 { on -> viewModel.update { it.copy(autoStartTimer = on) } },
                 "Startet, sobald du einen Arbeitssatz abhakst",
             )
+            SwitchRow(
+                "Ausführung (Griff / Fußstellung) im Training anzeigen",
+                settings.showExecution,
+                { on -> viewModel.update { it.copy(showExecution = on) } },
+                "Verschiebt die Gewichtung der Teilmuskeln",
+            )
+            SwitchRow(
+                "Dehnung & Kontraktion (Pausen) anzeigen",
+                settings.showHolds,
+                { on -> viewModel.update { it.copy(showHolds = on) } },
+            )
             HorizontalDivider(color = IronColors.Border)
             FieldLabel("Intensität anzeigen als")
             SegmentedSwitcher(

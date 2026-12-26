@@ -53,6 +53,12 @@ object Format {
         return if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
     }
 
+    /** "1:12 h" or "48 min", for tiles that are too narrow for [duration]. */
+    fun shortDuration(millis: Long): String {
+        val minutes = millis / 60_000
+        return if (minutes >= 60) "%d:%02d h".format(locale, minutes / 60, minutes % 60) else "$minutes min"
+    }
+
     fun intensity(rir: Int, asRpe: Boolean): String = when {
         asRpe -> if (rir >= 3) "RPE ≤7" else "RPE ${10 - rir}"
         rir <= 0 -> "Versagen"

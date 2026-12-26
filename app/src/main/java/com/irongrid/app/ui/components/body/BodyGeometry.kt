@@ -3,6 +3,7 @@ package com.irongrid.app.ui.components.body
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.model.SubMuscle
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -99,30 +100,37 @@ internal object BodyGeometry {
     const val TOP = 4f
 
     val silhouette: List<BodyShape> = BodyPaths.silhouette.map(::BodyShape)
-    private val details = mapOf(
-        BodySide.FRONT to BodyPaths.frontDetails.map(::BodyShape),
-        BodySide.BACK to BodyPaths.backDetails.map(::BodyShape),
-    )
-    private val muscles = mapOf(
-        BodySide.FRONT to BodyPaths.front.mapValues { (_, paths) -> paths.map(::BodyShape) },
-        BodySide.BACK to BodyPaths.back.mapValues { (_, paths) -> paths.map(::BodyShape) },
-    )
+    private val muscles = shapes(BodyPaths.front, BodyPaths.back)
+    private val fineMuscles = shapes(BodyPaths.frontFine, BodyPaths.backFine)
+    private val details = sides(BodyPaths.frontDetails, BodyPaths.backDetails)
+    private val fineDetails = sides(BodyPaths.frontDetailsFine, BodyPaths.backDetails)
 
-    fun details(side: BodySide): List<BodyShape> = details.getValue(side)
+    private fun sides(front: List<String>, back: List<String>) =
+        mapOf(BodySide.FRONT to front.map(::BodyShape), BodySide.BACK to back.map(::BodyShape))
+
+    private fun <T> shapes(front: Map<T, List<String>>, back: Map<T, List<String>>) =
+        mapOf(BodySide.FRONT to front, BodySide.BACK to back)
+            .mapValues { (_, side) -> side.mapValues { (_, paths) -> paths.map(::BodyShape) } }
+
+    /** Neutral anatomy that belongs to no region. */
+    fun details(side: BodySide, fine: Boolean = false): List<BodyShape> = (if (fine) fineDetails else details).getValue(side)
+
     fun muscles(side: BodySide): Map<MuscleGroup, List<BodyShape>> = muscles.getValue(side)
+    fun subMuscles(side: BodySide): Map<SubMuscle, List<BodyShape>> = fineMuscles.getValue(side)
 
     /**
-     * Muscle at a point, [x] relative to the centre line. If the tap misses every muscle, the
+     * Region at a point, [x] relative to the centre line. If the tap misses every region, the
      * closest one within [slop] counts, which makes narrow regions easy to hit.
      */
-    fun hitTest(side: BodySide, x: Float, y: Float, slop: Float): MuscleGroup? {
+    fun <T> hitTest(shapes: Map<T, List<BodyShape>>, x: Float, y: Float, slop: Float): T? {
         val point = Offset(abs(x), y)
-        val shapes = muscles(side)
-        shapes.forEach { (muscle, parts) -> if (parts.any { point in it }) return muscle }
+        shapes.forEach { (region, parts) -> if (parts.any { point in it }) return region }
         return shapes
-            .map { (muscle, parts) -> muscle to parts.minOf { it.distanceTo(point) } }
+            .map { (region, parts) -> region to parts.minOf { it.distanceTo(point) } }
             .minBy { it.second }
             .takeIf { it.second <= slop }
             ?.first
     }
+
+    fun hitTest(side: BodySide, x: Float, y: Float, slop: Float): MuscleGroup? = hitTest(muscles(side), x, y, slop)
 }

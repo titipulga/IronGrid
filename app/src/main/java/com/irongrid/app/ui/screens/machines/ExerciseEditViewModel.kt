@@ -10,6 +10,7 @@ import com.irongrid.app.AppContainer
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
 import com.irongrid.app.data.seed.MovementDefaults
+import com.irongrid.app.data.seed.MuscleProfiles
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -24,7 +25,7 @@ class ExerciseEditViewModel(private val container: AppContainer, private val exe
 
     val isNew: Boolean get() = exerciseId == 0L
     val hasChanges: Boolean get() = draft != original
-    val canSave: Boolean get() = draft?.let { it.name.isNotBlank() && it.primaryMuscles.isNotEmpty() } == true
+    val canSave: Boolean get() = draft?.let { it.name.isNotBlank() && MuscleProfiles.weights(it).isNotEmpty() } == true
 
     init {
         viewModelScope.launch {

@@ -8,9 +8,12 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.Execution
+import com.irongrid.app.data.model.ExecutionConfig
 import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.SetType
+import com.irongrid.app.data.model.SubMuscle
 import kotlinx.serialization.Serializable
 
 /** An exercise or machine including the user's personal setup for it. */
@@ -46,6 +49,8 @@ data class ExerciseEntity(
     val isArchived: Boolean = false,
     /** The bodyweight counts as load on top of the logged weight, as for pull-ups, dips and push-ups. */
     @ColumnInfo(defaultValue = "0") val usesBodyweightLoad: Boolean = false,
+    /** Own share of a set per sub-region. Empty: the defaults that fit name and muscles, see MuscleProfiles. */
+    @ColumnInfo(defaultValue = "") val subMuscleWeights: Map<SubMuscle, Double> = emptyMap(),
 ) {
     /** 0 if the bodyweight does not count, otherwise the share of it that is moved. */
     val bodyweightShare: Double
@@ -82,7 +87,15 @@ data class TemplateExerciseEntity(
     val repMax: Int = 10,
     val targetRir: Int = 0,
     val incrementKg: Double = 2.5,
-)
+    /** Grip, stance and angle, null to continue with the last one. */
+    val executionConfig: ExecutionConfig? = null,
+    /** Pause per rep in the stretched position, null without. */
+    val stretchHoldSec: Int? = null,
+    /** Pause per rep in the contracted position, null without. */
+    val contractionHoldSec: Int? = null,
+) {
+    val execution: Execution get() = Execution(executionConfig, stretchHoldSec, contractionHoldSec)
+}
 
 @Serializable
 @Entity(tableName = "sessions", indices = [Index("startedAt")])
@@ -116,7 +129,15 @@ data class SessionExerciseEntity(
     val repMax: Int = 10,
     val targetRir: Int = 0,
     val incrementKg: Double = 2.5,
-)
+    /** Grip, stance and angle, null for the usual execution. */
+    val executionConfig: ExecutionConfig? = null,
+    /** Pause per rep in the stretched position, null without. */
+    val stretchHoldSec: Int? = null,
+    /** Pause per rep in the contracted position, null without. */
+    val contractionHoldSec: Int? = null,
+) {
+    val execution: Execution get() = Execution(executionConfig, stretchHoldSec, contractionHoldSec)
+}
 
 @Serializable
 @Entity(
@@ -139,7 +160,14 @@ data class SetEntity(
     val rir: Int? = null,
     val completed: Boolean = false,
     val completedAt: Long? = null,
+    /** The three fields below are only set if this set differs from its exercise, 0 s means "no pause". */
+    val executionConfig: ExecutionConfig? = null,
+    val stretchHoldSec: Int? = null,
+    val contractionHoldSec: Int? = null,
 ) {
+    /** Only what differs from the exercise. */
+    val ownExecution: Execution get() = Execution(executionConfig, stretchHoldSec, contractionHoldSec)
+    val hasOwnExecution: Boolean get() = ownExecution != Execution()
     val totalKg: Double get() = (weightKg ?: 0.0) + extraKg
 }
 
@@ -193,6 +221,10 @@ data class LoggedSet(
     val extraKg: Double,
     val reps: Int,
     val rir: Int?,
+    /** Of the set itself or of its exercise in that workout. */
+    val executionConfig: ExecutionConfig? = null,
+    val stretchHoldSec: Int? = null,
+    val contractionHoldSec: Int? = null,
 ) {
     val totalKg: Double get() = weightKg + extraKg
 }

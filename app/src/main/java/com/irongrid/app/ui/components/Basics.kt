@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -180,6 +182,35 @@ fun <T> SegmentedSwitcher(
     }
 }
 
+/** Small centred switch between two or three views. */
+@Composable
+fun <T> PillToggle(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(PillShape).background(IronColors.Elevated).padding(3.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { option ->
+            val active = option == selected
+            Box(
+                Modifier
+                    .heightIn(min = 34.dp)
+                    .clip(PillShape)
+                    .background(if (active) IronColors.GreenPill else Color.Transparent)
+                    .selectable(active, role = Role.Tab) { onSelect(option) }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label(option),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) IronColors.Green else IronColors.TextSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 /** Selectable chip for filters and toggles. */
 @Composable
 fun Pill(
@@ -189,6 +220,7 @@ fun Pill(
     modifier: Modifier = Modifier,
     accent: Color = IronColors.Green,
     minHeight: Int = 36,
+    horizontalPadding: Int = 12,
     textStyle: TextStyle = MaterialTheme.typography.labelMedium,
 ) {
     Box(
@@ -198,7 +230,7 @@ fun Pill(
             .background(if (selected) accent.copy(alpha = 0.16f) else IronColors.Elevated)
             .border(1.dp, if (selected) accent.copy(alpha = 0.7f) else Color.Transparent, PillShape)
             .toggleable(selected, role = Role.Checkbox) { onClick() }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = horizontalPadding.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = textStyle, color = if (selected) accent else IronColors.TextSecondary, maxLines = 1)
@@ -219,6 +251,16 @@ fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** Quiet chips for additional information, nothing at all without content. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MutedTags(tags: List<String>, modifier: Modifier = Modifier) {
+    if (tags.isEmpty()) return
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tags.forEach { Tag(it, IronColors.TextSecondary) }
+    }
 }
 
 @Composable

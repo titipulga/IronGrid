@@ -4,17 +4,25 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.db.SessionWithExercises
+import com.irongrid.app.data.db.SetEntity
 import com.irongrid.app.data.db.TemplateExerciseEntity
 import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.Execution
+import com.irongrid.app.data.model.ExecutionConfig
+import com.irongrid.app.data.model.ExecutionOption
+import com.irongrid.app.data.model.HoldKind
 import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.model.SetType
+import com.irongrid.app.data.model.SubMuscle
 import com.irongrid.app.data.model.VolumeLandmarks
 import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.data.repository.CompletionResult
 import com.irongrid.app.data.repository.InvalidBackupException
+import com.irongrid.app.data.repository.WorkoutRepository
 import com.irongrid.app.data.seed.ExerciseCatalog
+import com.irongrid.app.data.seed.MuscleProfiles
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -232,5 +240,117 @@ class RepositoryTest {
         assertTrue(lines[0].startsWith("\uFEFFDatum;"))
         assertTrue(lines[1], lines[1].contains(";gym80 Latzug;gym80;Steckgewicht;1;Arbeitssatz;100;2,5;102,5;8;0;129,8;"))
         assertNotNull(lines[1])
+    }
+
+    private val wide = ExecutionConfig.of(ExecutionOption.OVERHAND, ExecutionOption.GRIP_WIDE)
+
+    @Test
+    fun `execution is continued from the last workout until the template decides`() = runBlocking {
+        val template = template("gym80_row_seated")
+        val first = container.workouts.start(template, "x")
+        val item = session(first).exercises.single()
+        assertEquals("Nothing is set by default", Execution(), item.item.execution)
+        wide.options.forEach { container.workouts.toggleOption(item.item.id, null, it) }
+        container.workouts.setHold(item.item.id, null, HoldKind.CONTRACTION, 2)
+        assertEquals(Execution(wide, null, 2), session(first).exercises.single().item.execution)
+        container.workouts.setWeight(item.sortedSets.first().id, 80.0)
+        container.workouts.setReps(item.sortedSets.first().id, 8)
+        container.workouts.toggleCompleted(item.sortedSets.first().id, EquipmentType.PIN_LOADED, null)
+        container.workouts.finish(first)
+
+        suspend fun startAndDrop(remember: WorkoutRepository.Remember = WorkoutRepository.Remember()): Execution {
+            val id = container.workouts.start(template, "x", remember)
+            return session(id).exercises.single().item.execution.also { container.workouts.delete(id) }
+        }
+        assertEquals(Execution(wide, null, 2), startAndDrop())
+        assertEquals("Switched off parts never apply unseen", Execution(null, null, 2), startAndDrop(WorkoutRepository.Remember(execution = false)))
+        assertEquals(Execution(wide), startAndDrop(WorkoutRepository.Remember(holds = false)))
+
+        // Added by hand instead of by a template
+        val free = container.workouts.start(null, "Frei")
+        container.workouts.addExercises(free, listOf(item.exercise.id), 2.5)
+        assertEquals(Execution(wide, null, 2), session(free).exercises.single().item.execution)
+        container.workouts.delete(free)
+
+        val planned = container.templates.get(template)!!.sortedExercises.single().item
+        container.templates.save(template, "x", listOf(planned.copy(executionConfig = ExecutionConfig.of(ExecutionOption.NEUTRAL_GRIP), stretchHoldSec = 3)))
+        assertEquals("The template wins, what it leaves open is continued", Execution(ExecutionConfig.of(ExecutionOption.NEUTRAL_GRIP), 3, 2), startAndDrop())
+    }
+
+    @Test
+    fun `a single set can differ from its exercise`() = runBlocking {
+        val id = container.workouts.start(template("gym80_row_seated"), "x")
+        val item = session(id).exercises.single().item.id
+        val (one, two) = session(id).exercises.single().sortedSets.map(SetEntity::id)
+        suspend fun set(setId: Long) = session(id).exercises.single().sets.first { it.id == setId }
+
+        container.workouts.toggleOption(item, null, ExecutionOption.GRIP_WIDE)
+        container.workouts.setHold(item, null, HoldKind.STRETCH, 2)
+        assertFalse(set(one).hasOwnExecution)
+        container.workouts.toggleOption(item, two, ExecutionOption.GRIP_CLOSE)
+        assertEquals(ExecutionConfig.of(ExecutionOption.GRIP_CLOSE), set(two).executionConfig)
+        // Off is something else than "like the exercise".
+        container.workouts.setHold(item, two, HoldKind.STRETCH, 0)
+        assertEquals(0, set(two).stretchHoldSec)
+        container.workouts.setHold(item, two, HoldKind.STRETCH, 2)
+        assertNull(set(two).stretchHoldSec)
+        container.workouts.toggleOption(item, two, ExecutionOption.GRIP_CLOSE)
+        assertEquals("Explicitly as usual", ExecutionConfig.DEFAULT, set(two).executionConfig)
+
+        listOf(one, two).forEach {
+            container.workouts.setWeight(it, 80.0)
+            container.workouts.setReps(it, 8)
+            container.workouts.toggleCompleted(it, EquipmentType.PIN_LOADED, null)
+        }
+        val logged = container.workouts.loggedSets().first().associateBy { it.setId }
+        assertEquals(ExecutionConfig.of(ExecutionOption.GRIP_WIDE) to 2, logged.getValue(one).let { it.executionConfig to it.stretchHoldSec })
+        assertEquals(ExecutionConfig.DEFAULT to 2, logged.getValue(two).let { it.executionConfig to it.stretchHoldSec })
+        container.workouts.clearSetExecution(two)
+        assertFalse(set(two).hasOwnExecution)
+        // Switching everything off again leaves no trace.
+        container.workouts.toggleOption(item, null, ExecutionOption.GRIP_WIDE)
+        container.workouts.setHold(item, null, HoldKind.STRETCH, 0)
+        assertEquals(Execution(), session(id).exercises.single().item.execution)
+    }
+
+    @Test
+    fun `backup contains execution, pauses, own weights and switches`() = runBlocking {
+        val bench = MuscleProfiles.withSubMuscle(exercise("std_bench_press"), SubMuscle.UPPER_CHEST, 1.0)
+        container.exercises.save(bench)
+        val template = template("gym80_row_seated", "std_bench_press")
+        val planned = container.templates.get(template)!!.sortedExercises.map { it.item }
+        container.templates.save(template, "x", planned.map { it.copy(executionConfig = wide, contractionHoldSec = 1) })
+        workout(template, 60.0, 8)
+        val row = container.workouts.history.first().single().sortedExercises.first()
+        container.workouts.setHold(row.item.id, row.sortedSets.last().id, HoldKind.STRETCH, 4)
+        container.workouts.toggleOption(row.item.id, row.sortedSets.last().id, ExecutionOption.NEUTRAL_GRIP)
+        container.settings.update { it.copy(showHolds = false) }
+        val before = listOf(container.workouts.history.first(), container.templates.all.first(), container.exercises.all.first(), container.settings.settings.first())
+
+        val json = ByteArrayOutputStream().also { container.backup.exportJson(it) }.toString()
+        assertTrue(json, "\"version\":3" in json)
+        listOf(
+            "\"executionConfig\":[\"OVERHAND\",\"GRIP_WIDE\"]", "\"stretchHoldSec\":4", "\"contractionHoldSec\":1",
+            "\"UPPER_CHEST\":1.0", "\"showExecution\":true", "\"showHolds\":false",
+        ).forEach { assertTrue(it, it in json) }
+
+        container.settings.update { AppSettings() }
+        container.exercises.save(MuscleProfiles.reset(bench))
+        container.workouts.delete(container.workouts.history.first().single().session.id)
+        container.backup.importJson(json.byteInputStream())
+        val after = listOf(container.workouts.history.first(), container.templates.all.first(), container.exercises.all.first(), container.settings.settings.first())
+        assertEquals(before, after)
+
+        // Names from a future version are skipped instead of making the backup unreadable.
+        container.backup.importJson(json.replace("\"OVERHAND\"", "\"SOMETHING_NEW\"").byteInputStream())
+        assertEquals(
+            ExecutionConfig.of(ExecutionOption.GRIP_WIDE),
+            container.workouts.history.first().single().sortedExercises.first().item.executionConfig,
+        )
+
+        val csv = ByteArrayOutputStream().also { container.backup.exportCsv(it) }.toString().lines()
+        assertTrue(csv[0], csv[0].trim().endsWith("Ausführung;Dehnung (s);Kontraktion (s)"))
+        assertTrue(csv[1], csv[1].trim().endsWith("Breit;;1"))
+        assertTrue(csv[2], csv[2].trim().endsWith("Neutral, Breit;4;1"))
     }
 }

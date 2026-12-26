@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.irongrid.app.appViewModel
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.seed.MuscleProfiles
 import com.irongrid.app.domain.Format
 import com.irongrid.app.ui.components.EmptyState
 import com.irongrid.app.ui.components.Hint
@@ -171,9 +172,7 @@ private fun ExerciseRow(exercise: ExerciseEntity, modifier: Modifier, onClick: (
                         if (exercise.equipmentType.usesPlates && exercise.baseWeightKg > 0) {
                             append(" · leer ").append(Format.kg(exercise.baseWeightKg)).append(" kg")
                         }
-                        if (exercise.primaryMuscles.isNotEmpty()) {
-                            append(" · ").append(exercise.primaryMuscles.joinToString(", ") { it.label })
-                        }
+                        MuscleProfiles.primaryLabel(exercise).takeIf { it.isNotEmpty() }?.let { append(" · ").append(it) }
                     },
                     color = IronColors.TextSecondary,
                 )

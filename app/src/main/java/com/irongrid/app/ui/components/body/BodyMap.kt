@@ -21,37 +21,56 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.model.SubMuscle
 import com.irongrid.app.domain.hypertrophy.MuscleVolume
+import com.irongrid.app.domain.hypertrophy.SubMuscleVolume
 import com.irongrid.app.domain.hypertrophy.VolumeZone
 import com.irongrid.app.ui.theme.IronColors
 
-private class BodyDrawing(side: BodySide) {
+private class BodyDrawing<T>(shapes: Map<T, List<BodyShape>>, details: List<BodyShape>) {
     val silhouette: List<Path> = BodyGeometry.silhouette.map { it.toPath() }
-    val details: List<Path> = BodyGeometry.details(side).map { it.toPath() }
-    val muscles: Map<MuscleGroup, List<Path>> =
-        BodyGeometry.muscles(side).mapValues { (_, shapes) -> shapes.map { it.toPath() } }
+    val details: List<Path> = details.map { it.toPath() }
+    val muscles: Map<T, List<Path>> = shapes.mapValues { (_, parts) -> parts.map { it.toPath() } }
 }
 
-/** One view of the body, every muscle region is colored by its weekly volume. */
+/** One view of the body with the 18 muscle groups, colored by their weekly volume. */
 @Composable
 fun BodyMap(
     side: BodySide,
     volumes: Map<MuscleGroup, MuscleVolume>,
     onMuscleClick: (MuscleGroup) -> Unit,
     modifier: Modifier = Modifier,
-    selected: MuscleGroup? = null,
+) = BodyFigure(side, BodyGeometry.muscles(side), BodyGeometry.details(side), { volumes[it]?.zone }, onMuscleClick, modifier)
+
+/** The same view with the subdivisions of every group. */
+@Composable
+fun DetailBodyMap(
+    side: BodySide,
+    volumes: Map<SubMuscle, SubMuscleVolume>,
+    onMuscleClick: (SubMuscle) -> Unit,
+    modifier: Modifier = Modifier,
+) = BodyFigure(side, BodyGeometry.subMuscles(side), BodyGeometry.details(side, fine = true), { volumes[it]?.zone }, onMuscleClick, modifier)
+
+@Composable
+private fun <T> BodyFigure(
+    side: BodySide,
+    shapes: Map<T, List<BodyShape>>,
+    details: List<BodyShape>,
+    zoneOf: (T) -> VolumeZone?,
+    onClick: (T) -> Unit,
+    modifier: Modifier,
 ) {
-    val drawing = remember(side) { BodyDrawing(side) }
-    val currentOnClick = rememberUpdatedState(onMuscleClick)
+    val drawing = remember(shapes) { BodyDrawing(shapes, details) }
+    val currentOnClick = rememberUpdatedState(onClick)
     Canvas(
         modifier
             .aspectRatio(BodyGeometry.WIDTH / BodyGeometry.HEIGHT)
             .semantics { contentDescription = "Muskelkarte ${side.label}" }
-            .pointerInput(side) {
+            .pointerInput(shapes) {
                 detectTapGestures { tap ->
                     val unit = size.width / BodyGeometry.WIDTH
                     BodyGeometry.hitTest(
-                        side,
+                        shapes,
                         x = tap.x / unit - BodyGeometry.WIDTH / 2,
                         y = tap.y / unit + BodyGeometry.TOP,
                         slop = 14.dp.toPx() / unit,
@@ -74,7 +93,7 @@ fun BodyMap(
                 }
             }
             drawing.muscles.forEach { (muscle, paths) ->
-                drawMuscle(paths, volumes[muscle]?.zone ?: VolumeZone.UNTRAINED, muscle == selected)
+                drawMuscle(paths, zoneOf(muscle) ?: VolumeZone.UNTRAINED)
             }
         }
     }
@@ -83,7 +102,7 @@ fun BodyMap(
 private val DetailFill = Color(0xFF18212F)
 private val DetailOutline = Color(0xFF273449)
 
-private fun DrawScope.drawMuscle(paths: List<Path>, zone: VolumeZone, selected: Boolean) {
+private fun DrawScope.drawMuscle(paths: List<Path>, zone: VolumeZone) {
     val color = IronColors.zone(zone)
     val trained = zone != VolumeZone.UNTRAINED
     if (trained) {
@@ -92,15 +111,11 @@ private fun DrawScope.drawMuscle(paths: List<Path>, zone: VolumeZone, selected: 
         mirrored { paths.forEach { drawPath(it, color.copy(alpha = 0.16f), style = Stroke(4f, join = StrokeJoin.Round)) } }
     }
     val fill = if (trained) lerp(IronColors.Silhouette, color, 0.92f) else color
-    val outline = when {
-        selected -> IronColors.TextPrimary
-        trained -> lerp(color, Color.White, 0.18f)
-        else -> IronColors.MuscleOutline
-    }
+    val outline = if (trained) lerp(color, Color.White, 0.18f) else IronColors.MuscleOutline
     mirrored {
         paths.forEach {
             drawPath(it, fill)
-            drawPath(it, outline, style = Stroke(if (selected) 1.8f else 0.9f, join = StrokeJoin.Round))
+            drawPath(it, outline, style = Stroke(0.9f, join = StrokeJoin.Round))
         }
     }
 }

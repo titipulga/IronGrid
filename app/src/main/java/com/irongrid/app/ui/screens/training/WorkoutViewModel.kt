@@ -10,10 +10,15 @@ import com.irongrid.app.data.db.SessionExerciseWithSets
 import com.irongrid.app.data.db.SessionWithExercises
 import com.irongrid.app.data.db.SetEntity
 import com.irongrid.app.data.model.AppSettings
+import com.irongrid.app.data.model.ExecutionOption
+import com.irongrid.app.data.model.HoldKind
 import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.repository.CompletionResult
+import com.irongrid.app.data.repository.WorkoutRepository
 import com.irongrid.app.domain.calculator.WarmupSet
+import com.irongrid.app.domain.hypertrophy.ExecutionChoice
+import com.irongrid.app.domain.hypertrophy.ExecutionEngine
 import com.irongrid.app.domain.hypertrophy.ProgressionEngine
 import com.irongrid.app.domain.hypertrophy.ProgressionResult
 import com.irongrid.app.domain.hypertrophy.ProgressionStatus
@@ -48,6 +53,8 @@ data class ExerciseUi(
     val progression: ProgressionResult?,
     /** Verdict of the last workout, shown until the first working set is done. */
     val lastProgression: ProgressionResult?,
+    /** Grip, stance and angle that make sense for this exercise. */
+    val choices: List<ExecutionChoice>,
 ) {
     /** Best guess for the working weight: entered, recommended or used last time. */
     val workingWeightKg: Double?
@@ -120,6 +127,7 @@ class WorkoutViewModel(private val container: AppContainer, private val sessionI
                 (extraOverride ?: (sets + previous).any { it.extraKg > 0 }),
             progression = progression,
             lastProgression = if (progression == null) ProgressionEngine.evaluate(entry.item, previous, emptyList()) else null,
+            choices = ExecutionEngine.choices(entry.exercise),
         )
     }
 
@@ -137,6 +145,16 @@ class WorkoutViewModel(private val container: AppContainer, private val sessionI
     fun setRir(id: Long, rir: Int) = write { workouts.setRir(id, rir) }
     fun cycleType(id: Long) = write { workouts.cycleType(id) }
     fun deleteSet(id: Long) = write { workouts.deleteSet(id) }
+
+    /** With a [setId] the change is an override for this set only. */
+    fun toggleOption(exercise: ExerciseUi, setId: Long?, option: ExecutionOption) =
+        write { workouts.toggleOption(exercise.item.id, setId, option) }
+
+    fun setHold(exercise: ExerciseUi, setId: Long?, kind: HoldKind, seconds: Int) =
+        write { workouts.setHold(exercise.item.id, setId, kind, seconds) }
+
+    fun clearSetExecution(setId: Long) = write { workouts.clearSetExecution(setId) }
+
     fun addSet(exercise: ExerciseUi) = write { workouts.addSet(exercise.item.id) }
 
     fun stepReps(set: SetUi, delta: Int, item: SessionExerciseEntity) = write {
@@ -194,7 +212,8 @@ class WorkoutViewModel(private val container: AppContainer, private val sessionI
     fun removeExercise(exercise: ExerciseUi) = write { workouts.removeExercise(exercise.item.id) }
 
     fun addExercises(ids: List<Long>) = write {
-        workouts.addExercises(sessionId, ids, container.settings.settings.first().defaultIncrementKg)
+        val settings = container.settings.settings.first()
+        workouts.addExercises(sessionId, ids, settings.defaultIncrementKg, WorkoutRepository.Remember(settings))
     }
 
     suspend fun createExercise(exercise: ExerciseEntity): Long = container.exercises.save(exercise)

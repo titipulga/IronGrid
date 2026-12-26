@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -72,13 +74,20 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.irongrid.app.appViewModel
 import com.irongrid.app.data.db.SetEntity
+import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.data.model.SetType
 import com.irongrid.app.domain.Format
+import com.irongrid.app.domain.hypertrophy.ExecutionEngine
 import com.irongrid.app.domain.hypertrophy.ProgressionResult
 import com.irongrid.app.domain.hypertrophy.ProgressionStatus
 import com.irongrid.app.ui.components.ConfirmDialog
 import com.irongrid.app.ui.components.EmptyState
+import com.irongrid.app.ui.components.ExecutionChips
+import com.irongrid.app.ui.components.ExecutionRow
+import com.irongrid.app.ui.components.FocusShift
+import com.irongrid.app.ui.components.Hint
 import com.irongrid.app.ui.components.IntensityPills
 import com.irongrid.app.ui.components.IronCard
 import com.irongrid.app.ui.components.IronSheet
@@ -89,6 +98,8 @@ import com.irongrid.app.ui.components.PrimaryButton
 import com.irongrid.app.ui.components.ScreenPadding
 import com.irongrid.app.ui.components.SecondaryButton
 import com.irongrid.app.ui.components.StepButton
+import com.irongrid.app.ui.components.executionTags
+import com.irongrid.app.ui.components.executionTitle
 import com.irongrid.app.ui.screens.machines.MachinePhoto
 import com.irongrid.app.ui.screens.machines.PlateCalculatorPanel
 import com.irongrid.app.ui.screens.machines.SetupFields
@@ -159,7 +170,7 @@ fun WorkoutScreen(
                 items(state.exercises, key = { it.item.id }) { exercise ->
                     ExerciseCard(
                         exercise,
-                        state.asRpe,
+                        state.settings,
                         viewModel,
                         onSheet = { sheet = it to exercise.item.id },
                         onOpenChart = { onOpenChart(exercise.exercise.id) },
@@ -315,14 +326,16 @@ fun rememberElapsedSeconds(startedAt: Long): Long {
 @Composable
 private fun ExerciseCard(
     exercise: ExerciseUi,
-    asRpe: Boolean,
+    settings: AppSettings,
     viewModel: WorkoutViewModel,
     onSheet: (WorkoutSheet) -> Unit,
     onOpenChart: () -> Unit,
     modifier: Modifier,
 ) {
+    val asRpe = settings.intensityDisplay == IntensityDisplay.RPE
     IronCard(modifier, padding = PaddingValues(12.dp)) {
         ExerciseHeader(exercise, asRpe, viewModel, onSheet, onOpenChart)
+        ExecutionSection(exercise, settings, viewModel)
         ProgressionBanner(exercise, onApply = { viewModel.applySuggestion(exercise) })
         FlowRow(
             Modifier.padding(top = 10.dp),
@@ -341,7 +354,7 @@ private fun ExerciseCard(
         }
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             exercise.sets.forEach { set ->
-                androidx.compose.runtime.key(set.set.id) { SetRow(set, exercise, asRpe, viewModel) }
+                androidx.compose.runtime.key(set.set.id) { SetRow(set, exercise, settings, viewModel) }
             }
         }
         SecondaryButton(
@@ -411,6 +424,47 @@ private fun ExerciseHeader(
     }
 }
 
+/** Grip, stance, angle and pauses: one quiet line until it is opened. */
+@Composable
+private fun ExecutionSection(exercise: ExerciseUi, settings: AppSettings, viewModel: WorkoutViewModel) {
+    val title = executionTitle(settings, exercise.choices) ?: return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // Null edits the whole exercise.
+    var setId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val set = exercise.sets.firstOrNull { it.set.id == setId }?.set
+    val execution = set?.ownExecution?.orElse(exercise.item.execution) ?: exercise.item.execution
+    ExecutionRow(title, executionTags(exercise.exercise, exercise.item.execution, settings), expanded, {
+        expanded = !expanded
+        setId = null
+    }, Modifier.padding(top = 2.dp))
+    if (!expanded) return
+    val choices = if (settings.showExecution) exercise.choices else emptyList()
+    Column(Modifier.padding(top = 4.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val working = exercise.sets.filter { it.set.type != SetType.WARMUP }
+        if (working.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Pill("Alle Sätze", set == null, { setId = null }, accent = IronColors.Blue, horizontalPadding = 11)
+                working.forEach { row ->
+                    val own = if (row.set.hasOwnExecution) " •" else ""
+                    val label = if (row.set.type == SetType.DROP) "Dropsatz" else "Satz ${row.badge}"
+                    Pill(label + own, row.set.id == set?.id, { setId = row.set.id }, accent = IronColors.Blue, horizontalPadding = 11)
+                }
+            }
+        }
+        ExecutionChips(
+            choices,
+            execution,
+            settings.showHolds,
+            onOption = { viewModel.toggleOption(exercise, set?.id, it) },
+            onHold = { kind, seconds -> viewModel.setHold(exercise, set?.id, kind, seconds ?: 0) },
+        )
+        if (choices.isNotEmpty()) FocusShift(ExecutionEngine.focusShift(exercise.exercise, execution.config))
+        if (set?.hasOwnExecution == true) {
+            Pill("Wieder wie alle Sätze", selected = false, onClick = { viewModel.clearSetExecution(set.id) })
+        }
+    }
+}
+
 @Composable
 private fun ProgressionBanner(exercise: ExerciseUi, onApply: () -> Unit) {
     val live = exercise.progression
@@ -455,8 +509,9 @@ private fun progressionText(result: ProgressionResult): String = when (result.st
 }
 
 @Composable
-private fun SetRow(row: SetUi, exercise: ExerciseUi, asRpe: Boolean, viewModel: WorkoutViewModel) {
+private fun SetRow(row: SetUi, exercise: ExerciseUi, settings: AppSettings, viewModel: WorkoutViewModel) {
     val set = row.set
+    val asRpe = settings.intensityDisplay == IntensityDisplay.RPE
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val label = "Satz ${row.badge}"
@@ -512,6 +567,10 @@ private fun SetRow(row: SetUi, exercise: ExerciseUi, asRpe: Boolean, viewModel: 
                 GhostValue(row.ghost, asRpe, Modifier.weight(1f).padding(end = 6.dp))
                 intensity()
             }
+        }
+        if (set.hasOwnExecution && (settings.showExecution || settings.showHolds)) {
+            val tags = executionTags(exercise.exercise, set.ownExecution.orElse(exercise.item.execution), settings)
+            Hint("Nur dieser Satz: ${tags.joinToString(" · ").ifEmpty { "wie üblich" }}", Modifier.padding(start = 2.dp), IronColors.TextSecondary)
         }
     }
 }

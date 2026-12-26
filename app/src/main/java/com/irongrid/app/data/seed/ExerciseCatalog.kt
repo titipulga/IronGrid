@@ -71,6 +71,9 @@ object ExerciseCatalog {
         gym80("biceps_curl", "Bizeps-Curl Maschine", PIN_LOADED, listOf(BICEPS), listOf(FOREARMS)),
         gym80("triceps_press", "Trizeps-Drücken Maschine", PIN_LOADED, listOf(TRICEPS)),
         gym80("ab_crunch", "Bauchmaschine", PIN_LOADED, listOf(ABS)),
+        gym80("decline_press", "Brustpresse negativ", PLATE_LOADED, listOf(CHEST), listOf(FRONT_DELT, TRICEPS), HORIZONTAL_PRESS, factor = 1.15),
+        gym80("shrugs", "Shrugs", PLATE_LOADED, listOf(TRAPS), listOf(FOREARMS)),
+        gym80("torso_rotation", "Rumpfrotation", PIN_LOADED, listOf(ABS)),
         gym80("back_extension", "Rückenstrecker", PIN_LOADED, listOf(LOWER_BACK), listOf(GLUTES), HIP_HINGE, factor = 0.75),
         // Barbell
         free("bench_press", "Bankdrücken", BARBELL, listOf(CHEST), listOf(FRONT_DELT, TRICEPS), HORIZONTAL_PRESS, base = 20.0),
@@ -82,6 +85,8 @@ object ExerciseCatalog {
         free("overhead_press", "Schulterdrücken", BARBELL, listOf(FRONT_DELT), listOf(SIDE_DELT, TRICEPS), VERTICAL_PRESS, base = 20.0),
         free("barbell_row", "Langhantelrudern", BARBELL, listOf(UPPER_BACK, LATS), listOf(REAR_DELT, BICEPS, LOWER_BACK), HORIZONTAL_PULL, base = 20.0),
         free("ez_curl", "SZ-Curls", BARBELL, listOf(BICEPS), listOf(FOREARMS), base = 10.0),
+        free("scott_curl", "Scott-Curls", BARBELL, listOf(BICEPS), listOf(FOREARMS), base = 10.0),
+        free("reverse_curl", "Reverse Curls", BARBELL, listOf(FOREARMS), listOf(BICEPS), base = 10.0),
         free("shrugs", "Shrugs", BARBELL, listOf(TRAPS), listOf(FOREARMS), base = 20.0),
         // Dumbbell
         free("db_bench_press", "Kurzhantel-Bankdrücken", DUMBBELL, listOf(CHEST), listOf(FRONT_DELT, TRICEPS), HORIZONTAL_PRESS, factor = 0.42),
@@ -89,19 +94,36 @@ object ExerciseCatalog {
         free("db_row", "Kurzhantelrudern einarmig", DUMBBELL, listOf(LATS, UPPER_BACK), listOf(REAR_DELT, BICEPS), HORIZONTAL_PULL, factor = 0.5),
         free("db_lateral_raise", "Kurzhantel-Seitheben", DUMBBELL, listOf(SIDE_DELT), pattern = VERTICAL_PRESS, factor = 0.25),
         free("hammer_curl", "Hammercurls", DUMBBELL, listOf(BICEPS, FOREARMS)),
+        free("incline_curl", "Schrägbank-Curls", DUMBBELL, listOf(BICEPS), listOf(FOREARMS)),
+        free("wrist_curl", "Handgelenk-Curls", DUMBBELL, listOf(FOREARMS)),
+        free("calf_raise_single", "Wadenheben einbeinig stehend", DUMBBELL, listOf(CALVES)),
+        free("calf_raise_seated", "Wadenheben sitzend", DUMBBELL, listOf(CALVES)),
         free("bulgarian_split_squat", "Bulgarian Split Squat", DUMBBELL, listOf(QUADS, GLUTES), listOf(ADDUCTORS), QUAD_DOMINANT, factor = 0.35),
         // Cable
         free("cable_row", "Kabelrudern", CABLE, listOf(UPPER_BACK, LATS), listOf(REAR_DELT, BICEPS), HORIZONTAL_PULL, factor = 1.05),
         free("cable_lateral_raise", "Kabel-Seitheben", CABLE, listOf(SIDE_DELT), pattern = VERTICAL_PRESS, factor = 0.35),
         free("face_pull", "Face Pulls", CABLE, listOf(REAR_DELT), listOf(UPPER_BACK, TRAPS)),
         free("cable_pushdown", "Trizepsdrücken am Kabel", CABLE, listOf(TRICEPS)),
+        free("overhead_triceps", "Trizepsstrecken über Kopf am Kabel", CABLE, listOf(TRICEPS)),
+        free("cable_fly_low", "Cable Fly von unten", CABLE, listOf(CHEST), listOf(FRONT_DELT), HORIZONTAL_PRESS, factor = 0.3),
+        free("cable_fly_high", "Cable Fly von oben", CABLE, listOf(CHEST), listOf(FRONT_DELT), HORIZONTAL_PRESS, factor = 0.3),
+        free("cable_pullover", "Überzug am Kabel", CABLE, listOf(LATS), listOf(TRICEPS, UPPER_BACK), VERTICAL_PULL, factor = 0.4),
+        free("y_raise", "Y-Raises am Kabel", CABLE, listOf(UPPER_BACK), listOf(SIDE_DELT, REAR_DELT)),
+        // The serratus has no muscle group of its own, see MuscleProfiles.
+        free("serratus_press", "Serratus-Press am Kabel", CABLE, emptyList()),
+        free("cable_abduction", "Hüftabduktion am Kabel", CABLE, listOf(ABDUCTORS), listOf(GLUTES)),
+        free("cable_crunch", "Crunch am Kabel", CABLE, listOf(ABS)),
+        free("woodchop", "Holzhacker am Kabel", CABLE, listOf(ABS)),
         // Machines of any brand
+        free("leg_press_calf", "Waden an der Beinpresse", PLATE_LOADED, listOf(CALVES)),
         free("pendulum_squat", "Pendulum Squat", PLATE_LOADED, listOf(QUADS), listOf(GLUTES, ADDUCTORS), QUAD_DOMINANT, factor = 0.9),
-        free("pullover", "Überzug / Pullover", PIN_LOADED, listOf(LATS), listOf(UPPER_BACK), VERTICAL_PULL, factor = 0.75),
+        free("pullover", "Überzug / Pullover", PIN_LOADED, listOf(LATS), listOf(TRICEPS, UPPER_BACK), VERTICAL_PULL, factor = 0.75),
         // Bodyweight, the logged weight is the additional load
         free("pull_up", "Klimmzüge", BODYWEIGHT, listOf(LATS), listOf(UPPER_BACK, BICEPS), VERTICAL_PULL, bodyweight = 1.0),
         free("dips", "Dips", BODYWEIGHT, listOf(CHEST, TRICEPS), listOf(FRONT_DELT), HORIZONTAL_PRESS, factor = 1.25, bodyweight = 1.0),
         free("push_up", "Liegestütze", BODYWEIGHT, listOf(CHEST), listOf(FRONT_DELT, TRICEPS), HORIZONTAL_PRESS, factor = 1.1, bodyweight = 0.65),
+        free("band_walk", "Seitliche Band-Walks", BODYWEIGHT, listOf(ABDUCTORS), listOf(GLUTES)),
+        free("push_up_plus", "Push-up Plus", BODYWEIGHT, emptyList(), listOf(CHEST, FRONT_DELT, TRICEPS), bodyweight = 0.65),
         free("hanging_leg_raise", "Hängendes Beinheben", BODYWEIGHT, listOf(ABS)),
     )
 

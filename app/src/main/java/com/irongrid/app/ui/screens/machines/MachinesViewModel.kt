@@ -8,6 +8,7 @@ import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.EquipmentType
 import com.irongrid.app.data.model.MuscleGroup
 import com.irongrid.app.data.seed.ExerciseCatalog
+import com.irongrid.app.data.seed.MuscleProfiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,8 @@ data class CatalogQuery(
         val haystack = buildString {
             append(exercise.name).append(' ').append(exercise.brand).append(' ').append(exercise.equipmentType.label)
             exercise.primaryMuscles.forEach { append(' ').append(it.label) }
+            // "obere brust" or "serratus" finds what trains exactly this region.
+            MuscleProfiles.weights(exercise).filterValues(MuscleProfiles::isPrimary).keys.forEach { append(' ').append(it.label) }
         }.lowercase()
         return text.lowercase().split(' ').filter { it.isNotBlank() }.all { it in haystack }
     }

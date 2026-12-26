@@ -7,7 +7,13 @@ import com.irongrid.app.data.db.SessionEntity
 import com.irongrid.app.data.db.SessionExerciseEntity
 import com.irongrid.app.data.db.SessionWithExercises
 import com.irongrid.app.data.db.SetEntity
+import com.irongrid.app.data.db.TemplateExerciseEntity
+import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.EquipmentType
+import com.irongrid.app.data.model.Execution
+import com.irongrid.app.data.model.ExecutionConfig
+import com.irongrid.app.data.model.ExecutionOption
+import com.irongrid.app.data.model.HoldKind
 import com.irongrid.app.data.model.SetType
 import kotlinx.coroutines.flow.Flow
 
@@ -31,8 +37,11 @@ class WorkoutRepository(
     suspend fun previousSets(exerciseId: Long, sessionId: Long, before: Long): List<SetEntity> =
         dao.previousSets(exerciseId, sessionId, before)
 
-    /** Starts an empty workout or one from a template. A workout that is already running wins. */
-    suspend fun start(templateId: Long?, defaultName: String): Long = db.withTransaction {
+    /**
+     * Starts an empty workout or one from a template. A workout that is already running wins.
+     * [remember] says which parts of the execution are carried over, see [remembered].
+     */
+    suspend fun start(templateId: Long?, defaultName: String, remember: Remember = Remember()): Long = db.withTransaction {
         dao.getActive()?.let { return@withTransaction it.id }
         val template = templateId?.let { db.templateDao().get(it) }
         val sessionId = dao.insertSession(
@@ -44,6 +53,8 @@ class WorkoutRepository(
         )
         template?.sortedExercises?.forEachIndexed { index, (item, _) ->
             addExercise(
+                remember,
+                item,
                 SessionExerciseEntity(
                     sessionId = sessionId,
                     exerciseId = item.exerciseId,
@@ -59,19 +70,79 @@ class WorkoutRepository(
         sessionId
     }
 
+    /** What is taken over from the template or the last workout. Switched off parts never apply unseen. */
+    data class Remember(val execution: Boolean = true, val holds: Boolean = true) {
+        constructor(settings: AppSettings) : this(settings.showExecution, settings.showHolds)
+    }
+
     /** Adds an exercise with its planned, still empty working sets. */
-    private suspend fun addExercise(item: SessionExerciseEntity) {
-        val id = dao.insertSessionExercise(item)
+    private suspend fun addExercise(remember: Remember, planned: TemplateExerciseEntity?, item: SessionExerciseEntity) {
+        val id = dao.insertSessionExercise(remembered(remember, planned, item))
         dao.insertSets(
             List(item.targetSets) { SetEntity(sessionExerciseId = id, orderIndex = it, rir = item.targetRir) },
         )
     }
 
-    suspend fun addExercises(sessionId: Long, exerciseIds: List<Long>, incrementKg: Double) = db.withTransaction {
+    /** The template decides about grip, stance and pauses. What it leaves open is continued from the last workout. */
+    private suspend fun remembered(remember: Remember, planned: TemplateExerciseEntity?, item: SessionExerciseEntity): SessionExerciseEntity {
+        val last = dao.lastPerformed(item.exerciseId, item.sessionId)
+        return item.copy(
+            executionConfig = if (remember.execution) (planned?.executionConfig ?: last?.executionConfig)?.takeIf { !it.isEmpty } else null,
+            stretchHoldSec = if (remember.holds) (planned?.stretchHoldSec ?: last?.stretchHoldSec)?.takeIf { it > 0 } else null,
+            contractionHoldSec = if (remember.holds) (planned?.contractionHoldSec ?: last?.contractionHoldSec)?.takeIf { it > 0 } else null,
+        )
+    }
+
+    /** Grip, stance or angle, for the whole exercise or with [setId] only for one set. */
+    suspend fun toggleOption(sessionExerciseId: Long, setId: Long?, option: ExecutionOption) =
+        editExecution(sessionExerciseId, setId) { own, effective -> own.copy(config = effective.toggled(option).config) }
+
+    suspend fun setHold(sessionExerciseId: Long, setId: Long?, kind: HoldKind, seconds: Int) =
+        editExecution(sessionExerciseId, setId) { own, _ -> own.withHold(kind, seconds) }
+
+    /** The set follows its exercise again. */
+    suspend fun clearSetExecution(setId: Long) = dao.setSetExecution(setId, null, null, null)
+
+    /** Works on the stored values, so that quick taps never overwrite each other. */
+    private suspend fun editExecution(
+        sessionExerciseId: Long,
+        setId: Long?,
+        change: (own: Execution, effective: Execution) -> Execution,
+    ) = db.withTransaction {
+        val item = dao.getSessionExercise(sessionExerciseId) ?: return@withTransaction
+        if (setId == null) {
+            val new = change(item.execution, item.execution)
+            dao.setExerciseExecution(
+                item.id,
+                new.config?.takeIf { !it.isEmpty },
+                new.stretchHoldSec?.takeIf { it > 0 },
+                new.contractionHoldSec?.takeIf { it > 0 },
+            )
+        } else {
+            val set = dao.getSet(setId) ?: return@withTransaction
+            val new = change(set.ownExecution, set.ownExecution.orElse(item.execution))
+            // Null follows the exercise. "None" is stored as empty configuration or 0 s if the exercise has something else.
+            dao.setSetExecution(
+                setId,
+                new.config?.takeIf { it != (item.executionConfig ?: ExecutionConfig.DEFAULT) },
+                new.stretchHoldSec?.takeIf { it != (item.stretchHoldSec ?: 0) },
+                new.contractionHoldSec?.takeIf { it != (item.contractionHoldSec ?: 0) },
+            )
+        }
+    }
+
+    suspend fun addExercises(
+        sessionId: Long,
+        exerciseIds: List<Long>,
+        incrementKg: Double,
+        remember: Remember = Remember(),
+    ) = db.withTransaction {
         val session = dao.getSession(sessionId) ?: return@withTransaction
         val start = (session.exercises.maxOfOrNull { it.item.orderIndex } ?: -1) + 1
         exerciseIds.forEachIndexed { index, exerciseId ->
             addExercise(
+                remember,
+                null,
                 SessionExerciseEntity(
                     sessionId = sessionId,
                     exerciseId = exerciseId,

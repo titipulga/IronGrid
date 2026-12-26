@@ -55,6 +55,7 @@ import com.irongrid.app.ui.components.EmptyState
 import com.irongrid.app.ui.components.Hint
 import com.irongrid.app.ui.components.IronCard
 import com.irongrid.app.ui.components.IronTopBar
+import com.irongrid.app.ui.components.MutedTags
 import com.irongrid.app.ui.components.PrimaryButton
 import com.irongrid.app.ui.components.ScreenPadding
 import com.irongrid.app.ui.components.SecondaryButton
@@ -204,6 +205,7 @@ private fun TemplateCard(
 @Composable
 private fun HistoryPage(viewModel: TrainingViewModel, onOpenSession: (Long) -> Unit) {
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val showHolds by viewModel.showHolds.collectAsStateWithLifecycle()
     val list = history ?: return
     var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
     var day by rememberSaveable { mutableStateOf<LocalDate?>(null) }
@@ -236,7 +238,7 @@ private fun HistoryPage(viewModel: TrainingViewModel, onOpenSession: (Long) -> U
                 )
             }
         }
-        items(visible, key = { it.session.id }) { SessionCard(it) { onOpenSession(it.session.id) } }
+        items(visible, key = { it.session.id }) { SessionCard(it, showHolds) { onOpenSession(it.session.id) } }
     }
 }
 
@@ -324,7 +326,7 @@ private fun DayCell(date: LocalDate, trained: Boolean, selected: Boolean, today:
 }
 
 @Composable
-private fun SessionCard(workout: SessionWithExercises, onClick: () -> Unit) {
+private fun SessionCard(workout: SessionWithExercises, showHolds: Boolean, onClick: () -> Unit) {
     val sets = workout.completedSets.filter { it.type != SetType.WARMUP }
     IronCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,5 +357,12 @@ private fun SessionCard(workout: SessionWithExercises, onClick: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        if (showHolds) MutedTags(holdSummary(workout), Modifier.padding(top = 6.dp))
     }
 }
+
+/** The pauses that were used in a workout, for example "2 s Dehnung". */
+private fun holdSummary(workout: SessionWithExercises): List<String> =
+    workout.sortedExercises.flatMap { entry ->
+        entry.sortedSets.filter { it.completed && it.type != SetType.WARMUP }.flatMap { it.ownExecution.orElse(entry.item.execution).holdTags }
+    }.distinct()

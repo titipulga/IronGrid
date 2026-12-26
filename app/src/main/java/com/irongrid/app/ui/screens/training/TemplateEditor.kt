@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,11 +37,17 @@ import com.irongrid.app.appViewModel
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.db.TemplateExerciseEntity
 import com.irongrid.app.data.model.AppSettings
+import com.irongrid.app.data.model.Execution
 import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.domain.Format
+import com.irongrid.app.domain.hypertrophy.ExecutionEngine
 import com.irongrid.app.ui.components.ConfirmDialog
 import com.irongrid.app.ui.components.EmptyState
+import com.irongrid.app.ui.components.ExecutionChips
+import com.irongrid.app.ui.components.ExecutionRow
 import com.irongrid.app.ui.components.FieldLabel
+import com.irongrid.app.ui.components.FocusShift
+import com.irongrid.app.ui.components.Hint
 import com.irongrid.app.ui.components.IntensityPills
 import com.irongrid.app.ui.components.IronCard
 import com.irongrid.app.ui.components.IronTopBar
@@ -49,6 +56,8 @@ import com.irongrid.app.ui.components.PrimaryButton
 import com.irongrid.app.ui.components.ScreenPadding
 import com.irongrid.app.ui.components.SecondaryButton
 import com.irongrid.app.ui.components.ValueStepper
+import com.irongrid.app.ui.components.executionTags
+import com.irongrid.app.ui.components.executionTitle
 import com.irongrid.app.ui.theme.IronColors
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -111,7 +120,13 @@ fun TargetFields(targets: ExerciseTargets, asRpe: Boolean, onChange: (ExerciseTa
 }
 
 class TemplateEditorViewModel(private val container: AppContainer, private val templateId: Long) : ViewModel() {
-    data class Row(val key: Long, val exercise: ExerciseEntity, val targets: ExerciseTargets)
+    data class Row(
+        val key: Long,
+        val exercise: ExerciseEntity,
+        val targets: ExerciseTargets,
+        /** What stays null is continued from the last workout. */
+        val execution: Execution = Execution(),
+    )
 
     var name by mutableStateOf("")
     val rows = mutableStateListOf<Row>()
@@ -134,7 +149,12 @@ class TemplateEditorViewModel(private val container: AppContainer, private val t
             container.templates.get(templateId)?.let { template ->
                 name = template.template.name
                 rows += template.sortedExercises.map { (item, exercise) ->
-                    Row(nextKey++, exercise, ExerciseTargets(item.targetSets, item.repMin, item.repMax, item.targetRir, item.incrementKg))
+                    Row(
+                        nextKey++,
+                        exercise,
+                        ExerciseTargets(item.targetSets, item.repMin, item.repMax, item.targetRir, item.incrementKg),
+                        item.execution,
+                    )
                 }
             }
             savedState = name to rows.toList()
@@ -155,6 +175,11 @@ class TemplateEditorViewModel(private val container: AppContainer, private val t
 
     fun update(index: Int, targets: ExerciseTargets) {
         rows[index] = rows[index].copy(targets = targets)
+    }
+
+    fun updateExecution(index: Int, execution: Execution) {
+        // An empty choice leaves the decision to the last workout, just like none.
+        rows[index] = rows[index].copy(execution = execution.copy(config = execution.config?.takeIf { !it.isEmpty }))
     }
 
     fun move(index: Int, delta: Int) {
@@ -182,6 +207,9 @@ class TemplateEditorViewModel(private val container: AppContainer, private val t
                         repMax = row.targets.repMax,
                         targetRir = row.targets.rir,
                         incrementKg = row.targets.incrementKg,
+                        executionConfig = row.execution.config,
+                        stretchHoldSec = row.execution.stretchHoldSec,
+                        contractionHoldSec = row.execution.contractionHoldSec,
                     )
                 },
             )
@@ -215,10 +243,11 @@ fun TemplateEditorScreen(templateId: Long, onBack: () -> Unit) {
             itemsIndexed(viewModel.rows, key = { _, row -> row.key }) { index, row ->
                 TemplateExerciseCard(
                     row,
-                    settings.intensityDisplay == IntensityDisplay.RPE,
+                    settings,
                     isFirst = index == 0,
                     isLast = index == viewModel.rows.lastIndex,
                     onChange = { viewModel.update(index, it) },
+                    onExecution = { viewModel.updateExecution(index, it) },
                     onMove = { viewModel.move(index, it) },
                     onRemove = { viewModel.remove(index) },
                     modifier = Modifier.animateItem(),
@@ -265,20 +294,24 @@ fun targetSummary(targets: ExerciseTargets, asRpe: Boolean): String =
 @Composable
 private fun TemplateExerciseCard(
     row: TemplateEditorViewModel.Row,
-    asRpe: Boolean,
+    settings: AppSettings,
     isFirst: Boolean,
     isLast: Boolean,
     onChange: (ExerciseTargets) -> Unit,
+    onExecution: (Execution) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val asRpe = settings.intensityDisplay == IntensityDisplay.RPE
     IronCard(modifier, onClick = { expanded = !expanded }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(row.exercise.name, style = MaterialTheme.typography.titleSmall, color = IronColors.TextPrimary)
                 Text(targetSummary(row.targets, asRpe), style = MaterialTheme.typography.bodySmall, color = IronColors.Green)
+                val tags = executionTags(row.exercise, row.execution, settings)
+                if (tags.isNotEmpty()) Hint(tags.joinToString(" · "), color = IronColors.TextSecondary)
             }
             IconButton(onClick = { onMove(-1) }, enabled = !isFirst) {
                 Icon(Icons.Rounded.KeyboardArrowUp, "${row.exercise.name} nach oben", tint = if (isFirst) IronColors.Border else IronColors.TextSecondary)
@@ -290,8 +323,31 @@ private fun TemplateExerciseCard(
         if (expanded) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TargetFields(row.targets, asRpe, onChange)
+                TemplateExecution(row, settings, onExecution)
                 SecondaryButton("Aus Vorlage entfernen", onRemove, Modifier.fillMaxWidth(), Icons.Rounded.Delete, IronColors.Red)
             }
+        }
+    }
+}
+
+@Composable
+private fun TemplateExecution(row: TemplateEditorViewModel.Row, settings: AppSettings, onChange: (Execution) -> Unit) {
+    val choices = remember(row.exercise) { ExecutionEngine.choices(row.exercise) }
+    val title = executionTitle(settings, choices) ?: return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExecutionRow(title, executionTags(row.exercise, row.execution, settings), expanded, { expanded = !expanded })
+        if (expanded) {
+            ExecutionChips(
+                if (settings.showExecution) choices else emptyList(),
+                row.execution,
+                settings.showHolds,
+                onOption = { onChange(row.execution.toggled(it)) },
+                onHold = { kind, seconds -> onChange(row.execution.withHold(kind, seconds)) },
+                showUsual = false,
+            )
+            if (settings.showExecution && choices.isNotEmpty()) FocusShift(ExecutionEngine.focusShift(row.exercise, row.execution.config))
+            Hint("Was du offen lässt, übernimmt das Training vom letzten Mal.")
         }
     }
 }

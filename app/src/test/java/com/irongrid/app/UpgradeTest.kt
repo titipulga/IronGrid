@@ -1,13 +1,18 @@
 package com.irongrid.app
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.db.IronGridDatabase
 import com.irongrid.app.data.db.LoggedSet
+import com.irongrid.app.data.model.AppSettings
+import com.irongrid.app.data.model.Execution
+import com.irongrid.app.data.model.IntensityDisplay
 import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.model.SetType
 import com.irongrid.app.data.model.Sex
 import com.irongrid.app.data.model.VolumeLandmarks
 import com.irongrid.app.data.model.VolumePreset
@@ -18,6 +23,7 @@ import com.irongrid.app.data.seed.ExerciseCatalog
 import com.irongrid.app.domain.Format
 import com.irongrid.app.domain.calculator.BodyweightHistory
 import com.irongrid.app.domain.calculator.StrengthCalculator
+import com.irongrid.app.domain.hypertrophy.VolumeCalculator
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.flow.first
@@ -37,19 +43,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Updates from v1.0. The files in resources/v1 were written by the v1.0 app itself: four workouts with
- * own exercises, a changed pattern, a machine setup, a template and an individual volume target.
+ * Updates from older versions. The files in resources/v1 and resources/v1_1 were written by those apps
+ * themselves: workouts with own exercises, changed patterns and muscles, a machine setup, a template and an
+ * individual volume target. The v1.1 data also has a workout that is still running.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class UpgradeTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun resource(name: String): InputStream = checkNotNull(javaClass.getResourceAsStream("/v1/$name"))
+    private fun resource(name: String, version: String = "v1"): InputStream =
+        checkNotNull(javaClass.getResourceAsStream("/$version/$name"))
 
-    private fun copy(name: String, target: File): File {
+    private fun copy(name: String, target: File, version: String = "v1"): File {
         target.parentFile!!.mkdirs()
-        resource(name).use { input -> target.outputStream().use(input::copyTo) }
+        resource(name, version).use { input -> target.outputStream().use(input::copyTo) }
         return target
     }
 
@@ -76,7 +84,7 @@ class UpgradeTest {
         val pecDeck = exercise("gym80 Butterfly / Pec Deck")
         assertEquals(MovementPattern.VERTICAL_PRESS, pecDeck.movementPattern)
         assertEquals(0.6, pecDeck.strengthFactor, 0.0)
-        assertEquals(setOf("Klimmzüge", "Dips", "Liegestütze", "Klimmzüge eng"), exercises.filter { it.usesBodyweightLoad }.map { it.name }.toSet())
+        assertEquals(setOf("Klimmzüge", "Dips", "Liegestütze", "Push-up Plus", "Klimmzüge eng"), exercises.filter { it.usesBodyweightLoad }.map { it.name }.toSet())
 
         // Unchanged entries are identical to the current catalog, no difference between update and new installation.
         exercises.filter { it.seedKey != null && it.seedKey !in setOf("gym80_leg_extension", "gym80_pec_deck") }.forEach { stored ->
@@ -146,6 +154,100 @@ class UpgradeTest {
         assertEquals(VolumePreset.STANDARD, settings.volumePreset)
         assertEquals(setOf(MuscleGroup.CHEST), settings.landmarks.keys)
         assertEquals("Ganzkörper", container.templates.all.first().single().template.name)
+    }
+
+    /** Every row of every table with its columns, exactly as it is stored. */
+    private fun content(database: SQLiteDatabase): Map<String, List<Map<String, String?>>> {
+        fun rows(sql: String) = database.rawQuery(sql, null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.columnNames.mapIndexed { i, name -> name to cursor.getString(i) }.toMap() else null }.toList()
+        }
+        return rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata', 'room_master_table')")
+            .map { checkNotNull(it["name"]) }.sorted().associateWith { rows("SELECT * FROM $it ORDER BY 1") }
+    }
+
+    @Test
+    fun `database of v1_1 keeps every value and only gains empty columns`() = runBlocking {
+        val file = copy("irongrid.db", context.getDatabasePath("v11.db"), "v1_1")
+        val before = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { content(it) }
+        assertEquals(listOf(52, 4, 26, 99), listOf("exercises", "sessions", "session_exercises", "sets").map { before.getValue(it).size })
+
+        val database = IronGridDatabase.create(context, "v11.db")
+        val exercises = database.exerciseDao().getAll()
+        val running = checkNotNull(database.workoutDao().getActive())
+        val logged = database.workoutDao().observeLoggedSets(0, Long.MAX_VALUE).first()
+        database.close()
+        val after = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use {
+            assertEquals(3, it.version)
+            content(it)
+        }
+
+        val added = setOf("subMuscleWeights", "executionConfig", "stretchHoldSec", "contractionHoldSec")
+        assertEquals(before.keys, after.keys)
+        before.forEach { (table, rows) ->
+            after.getValue(table).zip(rows).forEach { (new, old) ->
+                assertEquals(table, old - "secondaryMuscles", new - added - "secondaryMuscles")
+                if (new["seedKey"] == "std_pullover") assertEquals("TRICEPS,UPPER_BACK", new["secondaryMuscles"])
+                else assertEquals(table, old["secondaryMuscles"], new["secondaryMuscles"])
+                assertTrue(table, (new.keys intersect added).all { new[it].isNullOrEmpty() })
+            }
+            assertEquals(table, rows.size, after.getValue(table).size)
+        }
+        assertEquals(4L, running.id)
+
+        // Choices of the user stay, and the weekly volume is what v1.1 showed.
+        val pullUp = exercises.first { it.seedKey == "std_pull_up" }
+        assertEquals(listOf(MuscleGroup.LATS, MuscleGroup.BICEPS), pullUp.primaryMuscles)
+        val byId = exercises.associateBy { it.id }
+        val volume = VolumeCalculator.weekly(logged, byId, AppSettings())
+        MuscleGroup.entries.forEach { group ->
+            val expected = logged.filter { it.type != SetType.WARMUP && it.reps > 0 }.sumOf {
+                val exercise = byId.getValue(it.exerciseId)
+                if (group in exercise.primaryMuscles) 1.0 else if (group in exercise.secondaryMuscles) 0.5 else 0.0
+            }
+            assertEquals("$group", expected, volume.muscles.getValue(group).sets, 1e-9)
+        }
+        assertTrue(volume.trainedSubMuscles > volume.trainedMuscles)
+    }
+
+    @Test
+    fun `settings of v1_1 stay and show the new features`() = runBlocking {
+        val file = copy("settings.preferences_pb", File(context.cacheDir, "v11.preferences_pb"), "v1_1")
+        checkSettingsOfV11(SettingsRepository(PreferenceDataStoreFactory.create { file }).settings.first())
+    }
+
+    private fun checkSettingsOfV11(settings: AppSettings) {
+        assertEquals(VolumePreset.LOW_VOLUME, settings.volumePreset)
+        assertEquals(165, settings.restTimerSeconds)
+        assertEquals(IntensityDisplay.RPE, settings.intensityDisplay)
+        assertEquals(mapOf(MuscleGroup.CALVES to VolumeLandmarks(4.0, 8.0, 14.0)), settings.landmarks)
+        assertTrue(settings.showExecution && settings.showHolds)
+    }
+
+    @Test
+    fun `backup of v1_1 is restored with safe defaults`() = runBlocking {
+        val container = (context as IronGridApp).container
+        val text = resource("backup-v2.json", "v1_1").reader().readText()
+        assertTrue(listOf("subMuscleWeights", "executionConfig", "HoldSec", "showExecution", "showHolds").none { it in text })
+        val stored = Json.parseToJsonElement(text).jsonObject
+        assertEquals(2, stored.getValue("version").jsonPrimitive.int)
+
+        container.exercises.all.first { it.size >= ExerciseCatalog.entries.size }
+        container.settings.update { it.copy(showExecution = false, showHolds = false) }
+        val summary = container.backup.importJson(text.byteInputStream())
+        assertEquals(3, summary.sessions)
+        checkSettingsOfV11(container.settings.settings.first())
+        val exercises = container.exercises.all.first()
+        assertTrue(exercises.all { it.subMuscleWeights.isEmpty() })
+        assertTrue(exercises.mapNotNull { it.seedKey }.containsAll(ExerciseCatalog.entries.map { it.seedKey!! }))
+        assertEquals(listOf(MuscleGroup.TRICEPS, MuscleGroup.UPPER_BACK), exercises.first { it.seedKey == "std_pullover" }.secondaryMuscles)
+        assertEquals("neutral, eng", exercises.first { it.seedKey == "gym80_row_seated" }.grip)
+
+        val history = container.workouts.history.first()
+        assertEquals(stored.getValue("sessions").jsonArray.size - 1, history.size)
+        val items = history.flatMap { it.exercises }
+        assertTrue(items.all { it.item.execution == Execution() && it.sets.none { set -> set.hasOwnExecution } })
+        assertEquals(stored.getValue("sets").jsonArray.size, items.sumOf { it.sets.size } + container.workouts.session(4).first()!!.exercises.sumOf { it.sets.size })
+        assertTrue(container.templates.all.first().single().sortedExercises.all { it.item.execution == Execution() })
     }
 
     @Test

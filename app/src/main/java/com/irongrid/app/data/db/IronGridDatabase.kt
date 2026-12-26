@@ -16,7 +16,7 @@ import androidx.room.TypeConverters
         SetEntity::class,
         BodyweightEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -31,7 +31,7 @@ abstract class IronGridDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = FILE_NAME): IronGridDatabase =
             Room.databaseBuilder(context, IronGridDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

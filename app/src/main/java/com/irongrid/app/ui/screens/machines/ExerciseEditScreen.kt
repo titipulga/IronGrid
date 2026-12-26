@@ -45,6 +45,7 @@ import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
 import com.irongrid.app.data.model.MovementPattern
 import com.irongrid.app.data.seed.MovementDefaults
+import com.irongrid.app.data.seed.MuscleProfiles
 import com.irongrid.app.domain.Format
 import com.irongrid.app.ui.components.ConfirmDialog
 import com.irongrid.app.ui.components.FieldLabel
@@ -107,9 +108,10 @@ fun ExerciseEditScreen(exerciseId: Long, onBack: () -> Unit, onOpenChart: (Long)
                 MuscleSelector(
                     draft.primaryMuscles,
                     draft.secondaryMuscles,
-                    { primary, secondary -> viewModel.update { it.copy(primaryMuscles = primary, secondaryMuscles = secondary) } },
+                    { primary, secondary -> viewModel.update { MuscleProfiles.withGroups(it, primary, secondary) } },
                 )
             }
+            SubMuscleCard(draft, viewModel::update)
             StrengthReferenceCard(draft, viewModel::updateStrength)
         }
         PrimaryButton(
@@ -120,7 +122,7 @@ fun ExerciseEditScreen(exerciseId: Long, onBack: () -> Unit, onOpenChart: (Long)
         )
         if (!viewModel.canSave) {
             Hint(
-                "Name und mindestens ein primärer Muskel sind nötig.",
+                "Name und mindestens ein Muskel sind nötig.",
                 Modifier.padding(horizontal = ScreenPadding).padding(bottom = 10.dp),
             )
         }
@@ -148,7 +150,7 @@ fun ExerciseEditScreen(exerciseId: Long, onBack: () -> Unit, onOpenChart: (Long)
     }
 }
 
-private typealias Update = ((ExerciseEntity) -> ExerciseEntity) -> Unit
+internal typealias Update = ((ExerciseEntity) -> ExerciseEntity) -> Unit
 
 @Composable
 private fun IdentityCard(draft: ExerciseEntity, update: Update) {

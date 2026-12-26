@@ -34,6 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.irongrid.app.data.db.ExerciseEntity
 import com.irongrid.app.data.model.EquipmentType
 import com.irongrid.app.data.seed.MovementDefaults
+import com.irongrid.app.data.seed.MuscleProfiles
 import com.irongrid.app.ui.components.FieldLabel
 import com.irongrid.app.ui.components.Hint
 import com.irongrid.app.ui.components.IronCard
@@ -122,7 +123,7 @@ private fun PickerRow(exercise: ExerciseEntity, selected: Boolean, onClick: () -
             Column(Modifier.weight(1f)) {
                 Text(exercise.name, style = MaterialTheme.typography.titleSmall, color = IronColors.TextPrimary)
                 Hint(
-                    listOf(exercise.equipmentType.label, exercise.primaryMuscles.joinToString(", ") { it.label })
+                    listOf(exercise.equipmentType.label, MuscleProfiles.primaryLabel(exercise))
                         .filter { it.isNotEmpty() }.joinToString(" · "),
                     color = IronColors.TextSecondary,
                 )
@@ -172,7 +173,7 @@ private fun CreateExerciseForm(initialName: String, onBack: () -> Unit, onSave: 
                 )
             },
             Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 10.dp),
-            enabled = draft.name.isNotBlank() && draft.primaryMuscles.isNotEmpty(),
+            enabled = draft.name.isNotBlank() && MuscleProfiles.weights(draft).isNotEmpty(),
         )
     }
 }

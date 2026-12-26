@@ -5,10 +5,12 @@ import com.irongrid.app.data.db.IronGridDatabase
 import com.irongrid.app.data.db.SetEntity
 import com.irongrid.app.data.model.BackupFile
 import com.irongrid.app.data.seed.MovementDefaults
+import com.irongrid.app.data.seed.MuscleProfiles
 import com.irongrid.app.domain.Format
 import com.irongrid.app.domain.calculator.BodyweightHistory
 import com.irongrid.app.domain.calculator.OneRepMaxCalculator
 import com.irongrid.app.domain.calculator.StrengthCalculator
+import com.irongrid.app.domain.hypertrophy.ExecutionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -118,7 +120,10 @@ class BackupRepository(
             backup.sessionExercises.all { it.sessionId in sessionIds && it.exerciseId in exerciseIds } &&
             backup.sets.all { it.sessionExerciseId in sessionExerciseIds }
         if (!consistent) throw InvalidBackupException("Das Backup ist unvollständig oder beschädigt.")
-        return if (backup.version < 2) backup.copy(exercises = backup.exercises.map(MovementDefaults::upgradeFromV1)) else backup
+        var exercises = backup.exercises
+        if (backup.version < 2) exercises = exercises.map(MovementDefaults::upgradeFromV1)
+        if (backup.version < 3) exercises = exercises.map(MuscleProfiles::upgradeFromV2)
+        return backup.copy(exercises = exercises)
     }
 
     /** Semicolons, decimal commas and a BOM: opens directly in a German Excel. */
@@ -133,6 +138,7 @@ class BackupRepository(
             appendRow(
                 "Datum", "Startzeit", "Training", "Übung", "Marke", "Geräteart", "Satz", "Satztyp", "Gewicht (kg)",
                 "Extra (kg)", "Gesamt (kg)", "Wiederholungen", "RIR", "e1RM (kg)", "Primäre Muskeln", "Sekundäre Muskeln",
+                "Ausführung", "Dehnung (s)", "Kontraktion (s)",
             )
             sessions.forEach { workout ->
                 val start = Instant.ofEpochMilli(workout.session.startedAt).atZone(zone)
@@ -157,6 +163,9 @@ class BackupRepository(
                             e1rm(set, StrengthCalculator.effectiveLoad(exercise, set.totalKg, bodyweight)),
                             exercise.primaryMuscles.joinToString(", ") { it.label },
                             exercise.secondaryMuscles.joinToString(", ") { it.label },
+                            ExecutionEngine.tags(entry.exercise, set.executionConfig ?: entry.item.executionConfig).joinToString(", "),
+                            holdSeconds(set.stretchHoldSec ?: entry.item.stretchHoldSec),
+                            holdSeconds(set.contractionHoldSec ?: entry.item.contractionHoldSec),
                         )
                     }
                 }
@@ -168,6 +177,8 @@ class BackupRepository(
 
     private fun e1rm(set: SetEntity, load: Double?): String =
         load?.let { OneRepMaxCalculator.e1rm(it, set.reps ?: 0, set.rir) }?.takeIf { it > 0 }?.let(Format::oneDecimal).orEmpty()
+
+    private fun holdSeconds(value: Int?): String = value?.takeIf { it > 0 }?.toString().orEmpty()
 
     private fun Appendable.appendRow(vararg cells: String) {
         cells.joinTo(this, ";", postfix = "\r\n") { cell ->

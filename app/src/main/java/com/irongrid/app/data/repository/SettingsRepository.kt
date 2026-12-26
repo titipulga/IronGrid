@@ -56,6 +56,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             landmarks = prefs[LANDMARKS]?.let(::decodeLandmarks) ?: defaults.landmarks,
             multipressWeightKg = prefs[MULTIPRESS] ?: defaults.multipressWeightKg,
             volumePreset = enumOrDefault(prefs[VOLUME_PRESET], defaults.volumePreset),
+            showExecution = prefs[SHOW_EXECUTION] ?: defaults.showExecution,
+            showHolds = prefs[SHOW_HOLDS] ?: defaults.showHolds,
         )
     }
 
@@ -70,6 +72,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         prefs[LANDMARKS] = Json.encodeToString(s.landmarks.mapValues { it.value.normalized() })
         prefs[MULTIPRESS] = s.multipressWeightKg.coerceIn(0.0, 100.0)
         prefs[VOLUME_PRESET] = s.volumePreset.name
+        prefs[SHOW_EXECUTION] = s.showExecution
+        prefs[SHOW_HOLDS] = s.showHolds
     }
 
     private fun decodeLandmarks(json: String): Map<MuscleGroup, VolumeLandmarks> =
@@ -89,5 +93,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val LANDMARKS = stringPreferencesKey("landmarks")
         val MULTIPRESS = doublePreferencesKey("multipress_weight")
         val VOLUME_PRESET = stringPreferencesKey("volume_preset")
+        val SHOW_EXECUTION = booleanPreferencesKey("show_execution")
+        val SHOW_HOLDS = booleanPreferencesKey("show_holds")
     }
 }

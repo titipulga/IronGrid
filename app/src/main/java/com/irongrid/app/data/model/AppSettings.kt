@@ -42,8 +42,15 @@ data class AppSettings(
     val landmarks: Map<MuscleGroup, VolumeLandmarks> = emptyMap(),
     val multipressWeightKg: Double = 15.0,
     val volumePreset: VolumePreset = VolumePreset.STANDARD,
+    /** Grip, stance and angle in the workout. */
+    val showExecution: Boolean = true,
+    /** Pauses in the stretched and contracted position in the workout. */
+    val showHolds: Boolean = true,
 ) {
     fun landmarksFor(muscle: MuscleGroup): VolumeLandmarks = landmarks[muscle] ?: volumePreset.landmarks
+
+    /** Sub-regions share the targets of their group. */
+    fun landmarksFor(muscle: SubMuscle): VolumeLandmarks = muscle.parent?.let(::landmarksFor) ?: volumePreset.landmarks
 
     companion object {
         val ALL_PLATES_KG = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25, 0.5)

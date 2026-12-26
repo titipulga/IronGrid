@@ -76,7 +76,7 @@ class MovementTest {
     @Test
     fun `bodyweight only counts for real bodyweight lifts`() {
         assertEquals(
-            setOf("std_pull_up", "std_dips", "std_push_up"),
+            setOf("std_pull_up", "std_dips", "std_push_up", "std_push_up_plus"),
             ExerciseCatalog.entries.filter { it.usesBodyweightLoad }.map { it.seedKey }.toSet(),
         )
         assertEquals(85 * (1 + 8 / 30.0), strengths(entry("std_dips"), set(0.0, 8)).single().e1rmKg, 1e-9)

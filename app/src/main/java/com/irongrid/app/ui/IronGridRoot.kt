@@ -73,9 +73,10 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 
 private object Routes {
     const val ID = "id"
+    const val FINISHED = "finished"
     fun workout(id: Any) = "workout/$id"
     fun template(id: Any) = "template/$id"
-    fun session(id: Any) = "session/$id"
+    fun session(id: Any, finished: Any = false) = "session/$id?$FINISHED=$finished"
     fun chart(id: Any) = "chart/$id"
     fun exercise(id: Any) = "exercise/$id"
 }
@@ -130,6 +131,7 @@ private fun AppNavHost(navController: NavHostController) {
     val back: () -> Unit = { navController.popBackStack() }
     val openChart: (Long) -> Unit = { navController.open(Routes.chart(it)) }
     val placeholder = "{${Routes.ID}}"
+    val sessionRoute = Routes.session(placeholder, "{${Routes.FINISHED}}")
     NavHost(navController, startDestination = Tab.TRAINING.route) {
         composable(Tab.TRAINING.route) {
             TrainingScreen(
@@ -148,16 +150,22 @@ private fun AppNavHost(navController: NavHostController) {
                 onBack = back,
                 onFinished = { id ->
                     // Replaces the workout, unless the details are already below it (editing).
-                    if (!navController.popBackStack(Routes.session(placeholder), inclusive = false)) {
-                        navController.navigate(Routes.session(id)) { popUpTo(Tab.TRAINING.route) }
+                    if (!navController.popBackStack(sessionRoute, inclusive = false)) {
+                        navController.navigate(Routes.session(id, finished = true)) { popUpTo(Tab.TRAINING.route) }
                     }
                 },
                 onOpenChart = openChart,
             )
         }
         composable(Routes.template(placeholder), idArgument) { TemplateEditorScreen(it.entityId, back) }
-        composable(Routes.session(placeholder), idArgument) { entry ->
-            SessionDetailScreen(entry.entityId, back, onEdit = { navController.open(Routes.workout(it)) }, onOpenChart = openChart)
+        composable(sessionRoute, idArgument + navArgument(Routes.FINISHED) { defaultValue = false }) { entry ->
+            SessionDetailScreen(
+                entry.entityId,
+                back,
+                onEdit = { navController.open(Routes.workout(it)) },
+                onOpenChart = openChart,
+                justFinished = entry.arguments?.getBoolean(Routes.FINISHED) == true,
+            )
         }
         composable(Routes.chart(placeholder), idArgument) { ExerciseChartScreen(it.entityId, back) }
         composable(Routes.exercise(placeholder), idArgument) { ExerciseEditScreen(it.entityId, back, openChart) }

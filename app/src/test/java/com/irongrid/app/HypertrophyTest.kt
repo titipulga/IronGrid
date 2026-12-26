@@ -163,10 +163,12 @@ class HypertrophyTest {
     @Test
     fun `catalog is complete and consistent`() {
         val entries = ExerciseCatalog.entries
-        assertTrue(entries.size in 45..60)
+        assertTrue(entries.size in 60..80)
         assertEquals(entries.size, entries.map { it.seedKey }.distinct().size)
         assertEquals(entries.size, entries.map { it.name }.distinct().size)
-        assertTrue(entries.all { it.primaryMuscles.isNotEmpty() && it.primaryMuscles.none { m -> m in it.secondaryMuscles } })
+        assertTrue(entries.all { it.primaryMuscles.none { m -> m in it.secondaryMuscles } })
+        // The serratus belongs to none of the 18 groups.
+        assertEquals(listOf("std_serratus_press", "std_push_up_plus"), entries.filter { it.primaryMuscles.isEmpty() }.map { it.seedKey })
         assertEquals(MuscleGroup.entries.toSet(), entries.flatMap { it.primaryMuscles }.toSet())
         assertTrue(entries.none { it.seatHeight.isNotEmpty() || it.techniqueNote.isNotEmpty() })
     }

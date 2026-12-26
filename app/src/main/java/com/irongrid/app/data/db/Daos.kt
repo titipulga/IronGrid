@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import com.irongrid.app.data.model.ExecutionConfig
 import com.irongrid.app.data.model.SetType
 import kotlinx.coroutines.flow.Flow
 
@@ -111,7 +112,10 @@ interface WorkoutDao {
         """
         SELECT s.id AS setId, w.id AS sessionId, w.name AS sessionName, w.startedAt AS startedAt,
                se.exerciseId AS exerciseId, s.type AS type, COALESCE(s.weightKg, 0) AS weightKg,
-               s.extraKg AS extraKg, s.reps AS reps, s.rir AS rir
+               s.extraKg AS extraKg, s.reps AS reps, s.rir AS rir,
+               COALESCE(s.executionConfig, se.executionConfig) AS executionConfig,
+               COALESCE(s.stretchHoldSec, se.stretchHoldSec) AS stretchHoldSec,
+               COALESCE(s.contractionHoldSec, se.contractionHoldSec) AS contractionHoldSec
         FROM sets s
         JOIN session_exercises se ON se.id = s.sessionExerciseId
         JOIN sessions w ON w.id = se.sessionId
@@ -138,6 +142,17 @@ interface WorkoutDao {
         """,
     )
     suspend fun previousSets(exerciseId: Long, sessionId: Long, before: Long): List<SetEntity>
+
+    /** How the exercise was set up in the last finished workout that contained it. */
+    @Query(
+        """
+        SELECT se.* FROM session_exercises se
+        JOIN sessions w ON w.id = se.sessionId
+        WHERE se.exerciseId = :exerciseId AND w.finishedAt IS NOT NULL AND w.id != :sessionId
+        ORDER BY w.startedAt DESC, se.orderIndex DESC LIMIT 1
+        """,
+    )
+    suspend fun lastPerformed(exerciseId: Long, sessionId: Long): SessionExerciseEntity?
 
     @Insert
     suspend fun insertSession(session: SessionEntity): Long
@@ -200,6 +215,12 @@ interface WorkoutDao {
 
     @Query("UPDATE sets SET type = :type, rir = :rir WHERE id = :id")
     suspend fun setType(id: Long, type: SetType, rir: Int?)
+
+    @Query("UPDATE session_exercises SET executionConfig = :execution, stretchHoldSec = :stretch, contractionHoldSec = :contraction WHERE id = :id")
+    suspend fun setExerciseExecution(id: Long, execution: ExecutionConfig?, stretch: Int?, contraction: Int?)
+
+    @Query("UPDATE sets SET executionConfig = :execution, stretchHoldSec = :stretch, contractionHoldSec = :contraction WHERE id = :id")
+    suspend fun setSetExecution(id: Long, execution: ExecutionConfig?, stretch: Int?, contraction: Int?)
 
     @Query("UPDATE sets SET orderIndex = :orderIndex WHERE id = :id")
     suspend fun setSetOrder(id: Long, orderIndex: Int)

@@ -1,6 +1,7 @@
 package com.irongrid.app.ui.components.body
 
 import com.irongrid.app.data.model.MuscleGroup
+import com.irongrid.app.data.model.SubMuscle
 
 /**
  * Hand-drawn anatomy in a 220 × 512 design space.
@@ -17,14 +18,21 @@ internal object BodyPaths {
         "M-1 60 L13.5 60 C13 70 13 78 15 84 C22 94 37 97 50 101 C58 105 62 112 62 120 L52.5 148 C52.8 168 47.5 188 41.5 206 C38 217 37.5 227 40 237 C44.5 250 51 264 53.4 283 C56.6 309 53 344 44.8 370 C43 381 44 390 46.4 400 C49.6 419 45.6 444 38.6 468 C37.2 477 37 483 38.5 489 C42.5 497 47 504 45.5 509 C41 514 27 514 22.5 510 C20.5 503 23 491 23 480 C21 460 12.6 440 11.6 417 C11 402 14.6 392 14 380 C12.5 350 6 320 3 289 L-1 287 Z",
     )
 
-    val frontDetails = listOf(
+    /** The ribs of the serratus: plain anatomy in the coarse view, a region of its own in the detail view. */
+    private val serratus = listOf(
         "M24.4 164.6 C32 162.4 41 157.8 48.6 150.4 C49.8 154 50.2 157.5 50 161 C43 168.4 33.6 172.8 24.6 174.4 Z",
         "M24.7 177.4 C33.6 175.8 42.6 171.4 49.6 164.6 C49 169 48 173.4 46.8 177.6 C40.4 182.8 32.6 186 24.8 187 Z",
         "M24.8 190 C32.4 189 39.6 186 45.8 181.2 C45.4 182.8 45 184 44.5 185.4 C38.6 190.6 31.6 194.8 24.7 197 Z",
+    )
+
+    private val kneesAndFeet = listOf(
         "M28.5 371 C33.5 371 36.8 375 36.6 381 C36.4 387 33.4 391 29.6 391 C25.8 391 23 387 22.8 381.5 C22.6 375 24.6 371.4 28.5 371 Z",
         "M20.4 396.5 C26 393.6 34 393.6 39.6 396.5 C36.4 416 34.6 440 34.6 464 C32 467 29 467 27 464 C26.2 440 24 416 20.4 396.5 Z",
         "M25.4 492 C29 489.4 33 489.4 36 492 C39 497.6 41.8 502 42 505.4 C37 508 29.6 508 25.4 505.6 C24.4 501 24.4 496 25.4 492 Z",
     )
+
+    val frontDetails = serratus + kneesAndFeet
+    val frontDetailsFine = kneesAndFeet
 
     val backDetails = listOf(
         "M27 490 C30 491.4 33 491.4 35.4 490 C36.8 496 38 501 38.4 505 C34.6 507.6 29.6 507.6 26.2 505.4 C25.8 500 26 495 27 490 Z",
@@ -115,5 +123,82 @@ internal object BodyPaths {
             "M62.6 152 C67.5 164 71.6 177 75.4 188.8 C76.6 193.4 79.6 196.6 83 198.4 C78.6 201.6 73.4 201.4 69.8 198.4 C65.4 184.4 60 170 56.8 157 C58.4 154.4 60.4 152.8 62.6 152 Z",
         ),
         MuscleGroup.FOREARMS to forearm,
+    )
+
+    private fun front(group: MuscleGroup, vararg parts: Int) = parts.map { front.getValue(group)[it] }
+    private fun back(group: MuscleGroup, vararg parts: Int) = parts.map { back.getValue(group)[it] }
+
+    /** The subdivisions fit into the outlines of the coarse view, so switching does not move the figure. */
+    val frontFine: Map<SubMuscle, List<String>> = mapOf(
+        SubMuscle.UPPER_TRAP to front(MuscleGroup.TRAPS, 0),
+        SubMuscle.UPPER_CHEST to listOf(
+            "M2 110.5 C8 104.5 25 105.5 42.5 105.6 C45.8 111.6 48.4 119 50 126.6 C36 120.5 18 121 2 124.5 Z",
+        ),
+        SubMuscle.MID_CHEST to listOf(
+            "M2 126.2 C18 122.8 36 122.2 50.4 128.4 C50.8 130.4 51.2 132.4 51.4 134.5 C51 137 50.3 139.4 49.4 141.6 C36 143.5 18 144.8 2 143.5 Z",
+        ),
+        SubMuscle.LOWER_CHEST to listOf(
+            "M2 145.2 C18 146.6 35.5 145.4 48.6 143.4 C46 149 41.8 153.4 36.4 156.4 C26 161.6 10 161.4 2 154 Z",
+        ),
+        SubMuscle.SERRATUS to serratus,
+        SubMuscle.FRONT_DELT to front(MuscleGroup.FRONT_DELT, 0),
+        SubMuscle.SIDE_DELT to front(MuscleGroup.SIDE_DELT, 0),
+        SubMuscle.BICEPS_SHORT to listOf(
+            "M61.5 152 C64 152.6 67 153.6 69.8 154.8 C72 166 74.4 178 76 189 C74.6 193.6 72 196.6 69 197 C64.6 184 60 170 56.8 157.5 C58 154.5 59.5 152.8 61.5 152 Z",
+        ),
+        SubMuscle.BICEPS_LONG to listOf(
+            "M71.4 155.5 C74.6 156.9 77.6 158.3 80.4 159.6 C81.9 167.4 82.9 175 83.7 182.4 C81.6 185.6 79.6 187.6 77.5 188.6 C76 177.6 73.6 166.4 71.4 155.5 Z",
+        ),
+        SubMuscle.BRACHIALIS to listOf(
+            "M84 184.8 C84.4 188.2 84.7 191.4 85 194.5 C81.6 200.2 75.6 201.2 71 198.6 C74.6 197 77 193.8 78 190.2 C80.2 189 82.2 187.2 84 184.8 Z",
+        ),
+        SubMuscle.FOREARM_EXTENSORS to forearm.take(1),
+        SubMuscle.FOREARM_FLEXORS to forearm.drop(1),
+        SubMuscle.RECTUS_ABDOMINIS to front(MuscleGroup.ABS, 0, 1, 2, 3),
+        SubMuscle.OBLIQUES to front(MuscleGroup.ABS, 4),
+        SubMuscle.ABDUCTORS to front(MuscleGroup.ABDUCTORS, 0),
+        SubMuscle.ADDUCTORS to front(MuscleGroup.ADDUCTORS, 0),
+        SubMuscle.RECTUS_FEMORIS to front(MuscleGroup.QUADS, 0),
+        SubMuscle.VASTUS_LATERALIS to front(MuscleGroup.QUADS, 1),
+        SubMuscle.VASTUS_MEDIALIS to front(MuscleGroup.QUADS, 2),
+        SubMuscle.CALF_INNER to front(MuscleGroup.CALVES, 0),
+        SubMuscle.CALF_OUTER to front(MuscleGroup.CALVES, 1),
+    )
+
+    val backFine: Map<SubMuscle, List<String>> = mapOf(
+        SubMuscle.UPPER_TRAP to listOf(
+            "M1.8 74 C6 74 9.5 75 12.2 77 C12.4 83 14 88 18 91.5 C27 97.5 38 99.5 47 102 C43.6 103.9 39.8 106 36.4 108.3 C25 104.4 13 102.6 1.8 102.4 Z",
+        ),
+        SubMuscle.MID_TRAP to listOf(
+            "M1.8 104.2 C13 104.4 24.6 106 34.8 109.5 C32.8 111 30.8 112.9 29 115 C25.4 119.9 21.8 126 18 132.6 C12.6 131 7 130.2 1.8 130 Z",
+        ),
+        SubMuscle.LOWER_TRAP to listOf("M1.8 131.8 C6.8 132 12 132.7 17 134.2 C12.2 145.4 7.4 160.4 1.8 176 Z"),
+        SubMuscle.REAR_DELT to back(MuscleGroup.REAR_DELT, 0),
+        SubMuscle.SIDE_DELT to back(MuscleGroup.SIDE_DELT, 0),
+        SubMuscle.RHOMBOIDS to listOf(
+            "M30.5 117.5 C37.5 121 43.3 126.2 47.5 132.6 C40.4 140.8 30.4 146.4 19.8 149.8 C18 149.6 16.2 149.3 14.6 149 C20 137 25 125.5 30.5 117.5 Z",
+        ),
+        SubMuscle.TERES_MAJOR to listOf(
+            "M48.6 134.4 C50.1 137 51.1 139.6 51.4 142.5 C46.5 148.5 38 151.5 27 151 C25.6 150.9 24.2 150.8 22.8 150.6 C32.4 147.6 41.6 142.4 48.6 134.4 Z",
+        ),
+        SubMuscle.LATS to back(MuscleGroup.LATS, 0),
+        SubMuscle.LOWER_BACK to back(MuscleGroup.LOWER_BACK, 0),
+        // From behind the upper hip is the gluteus medius, the abductors show at the front.
+        SubMuscle.GLUTE_MED to back(MuscleGroup.ABDUCTORS, 0),
+        SubMuscle.GLUTE_MAX to back(MuscleGroup.GLUTES, 0),
+        SubMuscle.HAMSTRINGS_OUTER to back(MuscleGroup.HAMSTRINGS, 0),
+        SubMuscle.HAMSTRINGS_INNER to back(MuscleGroup.HAMSTRINGS, 1),
+        SubMuscle.CALF_OUTER to back(MuscleGroup.CALVES, 0),
+        SubMuscle.CALF_INNER to back(MuscleGroup.CALVES, 1),
+        SubMuscle.SOLEUS to back(MuscleGroup.CALVES, 2),
+        SubMuscle.TRICEPS_LATERAL to back(MuscleGroup.TRICEPS, 0),
+        SubMuscle.TRICEPS_LONG to listOf(
+            "M62.6 152 C67 162.8 70.6 173.4 73.6 183 C70.6 184.4 68.2 184.6 65.6 184 C62.4 174.4 59.2 166 56.8 157 C58.4 154.4 60.4 152.8 62.6 152 Z",
+        ),
+        SubMuscle.TRICEPS_MEDIAL to listOf(
+            "M66.2 185.8 C68.8 186.3 71.4 186 74.2 184.8 C74.6 186.2 75 187.5 75.4 188.8 C76.6 193.4 79.6 196.6 83 198.4 C78.6 201.6 73.4 201.4 69.8 198.4 C68.6 194.2 67.4 190 66.2 185.8 Z",
+        ),
+        SubMuscle.FOREARM_EXTENSORS to forearm.take(1),
+        SubMuscle.FOREARM_FLEXORS to forearm.drop(1),
     )
 }

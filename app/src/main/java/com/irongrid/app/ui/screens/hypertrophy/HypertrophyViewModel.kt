@@ -3,6 +3,8 @@ package com.irongrid.app.ui.screens.hypertrophy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.irongrid.app.AppContainer
+import com.irongrid.app.data.db.ExerciseEntity
+import com.irongrid.app.data.db.LoggedSet
 import com.irongrid.app.data.model.AppSettings
 import com.irongrid.app.data.model.VolumePreset
 import com.irongrid.app.domain.Week
@@ -26,7 +28,15 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
-data class VolumeUi(val offset: Int, val week: Week, val volume: WeeklyVolume, val settings: AppSettings)
+data class VolumeUi(
+    val offset: Int,
+    val week: Week,
+    val volume: WeeklyVolume,
+    val settings: AppSettings,
+    /** Basis for suggestions that fit what was already done. */
+    val sets: List<LoggedSet>,
+    val exercises: Map<Long, ExerciseEntity>,
+)
 
 data class StrengthUi(
     val bodyweightKg: Double?,
@@ -50,7 +60,7 @@ class HypertrophyViewModel(private val container: AppContainer) : ViewModel() {
             container.exercises.byId,
             container.settings.settings,
         ) { sets, exercises, settings ->
-            VolumeUi(weeks, week, VolumeCalculator.weekly(sets, exercises, settings), settings)
+            VolumeUi(weeks, week, VolumeCalculator.weekly(sets, exercises, settings), settings, sets, exercises)
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
